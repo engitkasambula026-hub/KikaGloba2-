@@ -1,31 +1,49 @@
 import { NextResponse } from "next/server";
 import twilio from "twilio";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: Request) {
   try {
     const formData = await request.formData();
-    const toNumber = formData.get("To")?.toString() || "";
-    const maxSeconds = Number(formData.get("MaxSeconds") || 60);
+    const toNumber = (formData.get("To") as string || "").trim();
+    const callerId = (process.env.TWILIO_CALLER_ID || "").trim();
 
     const VoiceResponse = twilio.twiml.VoiceResponse;
     const twiml = new VoiceResponse();
 
-    if (!toNumber) {
-      twiml.say("No destination number provided. Disconnecting.");
-    } else {
-      const dial = twiml.dial({
-        callerId: process.env.TWILIO_CALLER_ID || "+46100000000",
-        timeLimit: Math.max(10, maxSeconds) // Hard cut-off when prepaid wallet reaches 0.00 SEK
+    if (!callerId) {
+      twiml.say("KiKa Telecom Switch configuration error: Caller ID is not set.");
+      return new NextResponse(twiml.toString(), {
+        status: 200,
+        headers: { "Content-Type": "text/xml" }
       });
-      dial.number(toNumber);
     }
+
+    if (!toNumber || !toNumber.startsWith("+")) {
+      twiml.say("Invalid destination number. Please dial using international plus format.");
+      return new NextResponse(twiml.toString(), {
+        status: 200,
+        headers: { "Content-Type": "text/xml" }
+      });
+    }
+
+    const dial = twiml.dial({
+      callerId,
+      answerOnBridge: true,
+      timeout: 30
+    });
+    dial.number(toNumber);
 
     return new NextResponse(twiml.toString(), {
       status: 200,
       headers: { "Content-Type": "text/xml" }
     });
-  } catch (err: any) {
-    return new NextResponse(`<Response><Say>Switching error.</Say></Response>`, {
+  } catch (err) {
+    const VoiceResponse = twilio.twiml.VoiceResponse;
+    const twiml = new VoiceResponse();
+    twiml.say("KiKa Telecom Switch encountered a routing error.");
+    return new NextResponse(twiml.toString(), {
       status: 200,
       headers: { "Content-Type": "text/xml" }
     });

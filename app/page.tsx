@@ -150,7 +150,7 @@ return (
 
       {/* 🌍 1. COMPACT NAVBAR */}
           {/* 🌍 1. COMPACT NAVBAR */}
-      <nav style={{ backgroundColor: "#0b1528", borderBottom: "1px solid #1e293b", padding: "10px 20px", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", maxWidth: "1400px", margin: "0 auto", boxSizing: "border-box", width: "100%" }} onClick={e => e.stopPropagation()}>
+      <nav style={{ backgroundColor: "#0b1528", borderBottom: "1px solid #1e293b", padding: "12px 16px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px", width: "100%" }}>
         <Link href="/" style={{ textDecoration: "none" }}>
           <div style={{ fontWeight: "900", color: "#10b981", cursor: "pointer", fontSize: "13px", letterSpacing: "0.5px", whiteSpace: "nowrap" }}>
             🌍 KIKA GLOBAL VENTURES
@@ -212,7 +212,7 @@ return (
         <h1 style={{ fontSize: "26px", fontWeight: "800", color: "#020617", letterSpacing: "-0.5px", marginBottom: "10px" }}>
           Cross-Border Diaspora Ecosystem
         </h1>
-        <p style={{ fontSize: "14px", color: "#020617", lineHeight: "1.6" }}>
+        <p style={{ fontSize: "14px", color: "#94a3b8", lineHeight: "1.6" }}>
           A decentralized financial, labor, and telecommunications matrix for sub-Saharan communities worldwide. Expand the Diaspora Enrollment module below to connect your Neon SQL ledger rows natively.
         </p>
       </header>

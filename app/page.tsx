@@ -157,7 +157,7 @@ return (
           </div>
         </Link>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "nowrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", width: "100%" }}>
           <CentralDropdown />
 
           <div style={{ position: "relative" }}>

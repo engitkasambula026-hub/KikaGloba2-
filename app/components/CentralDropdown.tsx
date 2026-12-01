@@ -78,7 +78,8 @@ export default function CentralDropdown() {
   };
 
   return (
-    <div ref={containerRef} style={{ display: "flex", gap: "10px", justifyContent: "center", alignItems: "center" }}>
+    <div ref={containerRef} style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-start", alignItems: "center", width: "100%" }}>
+
       {dropdownSections.map((section: any, index: number) => (
         <div key={index} style={{ position: "relative" }}>
           
@@ -105,7 +106,7 @@ export default function CentralDropdown() {
 
           {/* Submenu Item Floating Box Wrapper */}
           {openIndex === index && (
-            <div style={{ position: "absolute", top: "100%", left: "0", marginTop: "8px", width: "240px", backgroundColor: "#0b1528", border: "1px solid #1e293b", borderRadius: "8px", boxShadow: "0 10px 25px rgba(0,0,0,0.5)", padding: "10px 0", zIndex: 50 }}>
+            <div style={{ position: "absolute", top: "100%", left: "0", marginTop: "8px", width: "min(240px, 85vw)", backgroundColor: "#0b1528", border: "1px solid #1e293b", borderRadius: "8px", boxShadow: "0 10px 25px rgba(0,0,0,0.5)", padding: "10px 0", zIndex: 50 }}>
               {section.submenus?.map((sub: any, subIndex: number) => {
                 const backupText = `Access decentralized ${sub.label} ecosystem parameters.`;
                 const summaryDescription = sub.previewText || sub.description || backupText;

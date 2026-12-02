@@ -1,23 +1,63 @@
 import { NextResponse } from "next/server";
+import twilio from "twilio";
 
-// 🟢 ENFORCES DYNAMIC ENGINE ROUTING: Tells Vercel's cloud compiler not to pre-render this file as a static page
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    // Standard secure sandbox token allocation placeholder layout for structural alignment
-    const sandboxTokenPayload = {
-      identity: "Kika_Sovereign_Diaspora_Node",
-      token: "KIKA_SANDBOX_TOKEN_" + Math.random().toString(36).substring(2, 12).toUpperCase(),
-      createdAt: new Date().toISOString()
-    };
+    const accountSid = (process.env.TWILIO_ACCOUNT_SID || "").trim();
+    const apiKey = (process.env.TWILIO_API_KEY || process.env.TWILIO_API_KEY_SID || "").trim();
+    const apiSecret = (process.env.TWILIO_API_SECRET || "").trim();
+    const twimlAppSid = (process.env.TWILIO_TWIML_APP_SID || "").trim();
+    const callerId = (process.env.TWILIO_CALLER_ID || "").trim();
 
-    return NextResponse.json({ success: true, ...sandboxTokenPayload }, { status: 200 });
+    if (!accountSid || !apiKey || !apiSecret || !twimlAppSid) {
+      return NextResponse.json(
+        {
+          success: false,
+          mode: "MISSING_ENV",
+          error: "Missing TWILIO_ACCOUNT_SID, TWILIO_API_KEY, TWILIO_API_SECRET, or TWILIO_TWIML_APP_SID."
+        },
+        { status: 500 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const rawIdentity = searchParams.get("identity") || "Kika_Sovereign_Diaspora_Node";
+    const safeIdentity = rawIdentity.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+
+    const AccessToken = twilio.jwt.AccessToken;
+    const VoiceGrant = AccessToken.VoiceGrant;
+
+    const voiceGrant = new VoiceGrant({
+      outgoingApplicationSid: twimlAppSid,
+      incomingAllow: false
+    });
+
+    const token = new AccessToken(accountSid, apiKey, apiSecret, {
+      identity: safeIdentity,
+      ttl: 3600
+    });
+    token.addGrant(voiceGrant);
+
+    return NextResponse.json({
+      success: true,
+      mode: "LIVE_PRODUCTION",
+      identity: safeIdentity,
+      callerIdConfigured: Boolean(callerId),
+      callerId: callerId || null,
+      twimlAppSid,
+      token: token.toJwt(),
+      createdAt: new Date().toISOString()
+    });
   } catch (err: any) {
-    return NextResponse.json({ error: `Token generation fallback exception: ${err.message}` }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: err.message || "Live Twilio JWT signing failed." },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST() {
-  return NextResponse.json({ error: "Method Not Allowed on token distribution nodes." }, { status: 405 });
+  return NextResponse.json({ error: "Method Not Allowed on token distribution." }, { status: 405 });
 }

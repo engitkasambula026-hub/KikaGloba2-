@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { STRIPE_PAYMENT_METHODS, AZ_COUNTRY_VOIP_RATES } from "../../lib/kika-directory";
+import { Device, Call } from "@twilio/voice-sdk";
 
 
 
@@ -73,6 +74,8 @@ const [voucherAmount, setVoucherAmount] = useState("5");
       { enableHighAccuracy: true, timeout: 10000 }
     );
   }
+  const twilioDeviceRef = useRef<Device | null>(null);
+const activeCallRef = useRef<Call | null>(null);
   const [remitChannel, setRemitChannel] = useState<"INTERNAL_MEMBER" | "MOBILE_MONEY" | "BANK_ACCOUNT">("MOBILE_MONEY");
   const [remitRecipientName, setRemitRecipientName] = useState("");
   const [remitRecipientId, setRemitRecipientId] = useState("");
@@ -399,29 +402,92 @@ const [voucherAmount, setVoucherAmount] = useState("5");
 </button>
 
   async function startWebRtcCall() {
-    if (!dialPhoneNumber || dialPhoneNumber.length < 6) return alert("Enter a valid international phone number.");
-    setProcessing(true);
-    setCallStatusText("Authorizing VoIP Wallet & Generating WebRTC Token...");
-
-    const res = await fetch(`/api/voip/engine?email=${encodeURIComponent(userEmail)}&to=${encodeURIComponent(dialPhoneNumber)}`);
-    const data = await res.json();
-    setProcessing(false);
-
-    if (!data.success) {
-      setCallStatusText("Call Blocked: Insufficient VoIP Credit");
-      return alert(data.error);
+    if (!dialPhoneNumber || !dialPhoneNumber.startsWith("+") || dialPhoneNumber.length <= 6) {
+      return alert("Enter a valid international number starting with + (e.g. +256770000000).");
     }
 
-    setCallActive(true);
-    setCallSeconds(0);
-    setCallStatusText(`🔊 Connected to ${dialPhoneNumber} (${data.tariff.destination})`);
+    try {
+      setProcessing(true);
+      setCallStatusText("Authorizing VoIP Wallet & Requesting Microphone...");
 
-    timerRef.current = setInterval(() => {
-      setCallSeconds((prev) => prev + 1);
-    }, 1000);
+      // 1. Trigger Firefox/Chrome Microphone Permission Prompt
+      const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStream.getTracks().forEach((track) => track.stop());
+
+      // 2. Verify VoIP Wallet Balance & Corridor Tariff
+      const engRes = await fetch(
+        `/api/voip/engine?email=${encodeURIComponent(userEmail)}&to=${encodeURIComponent(dialPhoneNumber)}`
+      );
+      const engData = await engRes.json();
+      if (!engData.success) {
+        setProcessing(false);
+        setCallStatusText("Call Blocked: Insufficient VoIP Credit");
+        return alert(engData.error);
+      }
+
+      // 3. Fetch Live Twilio WebRTC JWT Token
+      const tokRes = await fetch(`/api/voip/token?identity=${encodeURIComponent(userEmail)}`);
+      const tokData = await tokRes.json();
+      if (!tokData.success || !tokData.token) {
+        setProcessing(false);
+        setCallStatusText("Trunk Token Error");
+        return alert(tokData.error || "Unable to fetch live Twilio WebRTC token.");
+      }
+
+      // 4. Initialize Twilio WebRTC Device & Dial Outbound PSTN
+      if (twilioDeviceRef.current) {
+        twilioDeviceRef.current.destroy();
+      }
+      const device = new Device(tokData.token, {
+        logLevel: 1,
+        codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU]
+      });
+      twilioDeviceRef.current = device;
+
+      setCallStatusText(`📞 Ringing ${dialPhoneNumber} via +1 (227) 246-1613...`);
+      const call = await device.connect({ params: { To: dialPhoneNumber } });
+      activeCallRef.current = call;
+      setProcessing(false);
+
+      // Start per-second billing ONLY when the remote phone answers
+      call.on("accept", () => {
+        setCallActive(true);
+        setCallSeconds(0);
+        setCallStatusText(`🔊 Connected Live to ${dialPhoneNumber} (${engData.tariff?.destination || "Global"})`);
+        if (timerRef.current) clearInterval(timerRef.current);
+        timerRef.current = setInterval(() => {
+          setCallSeconds((prev) => prev + 1);
+        }, 1000);
+      });
+
+      call.on("disconnect", () => {
+        if (timerRef.current) clearInterval(timerRef.current);
+        setCallActive(false);
+        setCallStatusText(`Call Ended (${dialPhoneNumber})`);
+        activeCallRef.current = null;
+      });
+
+      call.on("error", (err: any) => {
+        if (timerRef.current) clearInterval(timerRef.current);
+        setCallActive(false);
+        setCallStatusText(`Trunk Error: ${err?.message || "Connection dropped"}`);
+        activeCallRef.current = null;
+      });
+    } catch (err: any) {
+      setProcessing(false);
+      setCallActive(false);
+      setCallStatusText("Microphone Permission Required or Ready");
+      alert(err?.message || "Please allow Microphone access in Firefox/Chrome to place calls.");
+    }
   }
 
+
   async function endWebRtcCall() {
+     if (activeCallRef.current) {
+      activeCallRef.current.disconnect();
+      activeCallRef.current = null;
+    }
+
     if (timerRef.current) clearInterval(timerRef.current);
     const finalSeconds = Math.max(1, callSeconds);
     setCallActive(false);

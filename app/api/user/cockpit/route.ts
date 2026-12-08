@@ -38,21 +38,22 @@ export async function GET(request: Request) {
 
     const ledger = await sql`
       SELECT tx_type, amount_sek, balance_snapshot_sek, tx_reference, created_at
-      FROM sacco_ledger WHERE member_email = ${email} ORDER BY created_at DESC LIMIT 20;
+      FROM sacco_ledger WHERE LOWER(TRIM(member_email)) = ${email} ORDER BY created_at DESC LIMIT 20;
     `;
 
     const remittances = await sql`
       SELECT continental_region, destination_country, target_currency, recipient_name, amount_sek, converted_amount, tx_reference, created_at
-      FROM kika_remittances WHERE sender_email = ${email} ORDER BY created_at DESC LIMIT 10;
+      FROM kika_remittances WHERE LOWER(TRIM(sender_email)) = ${email} ORDER BY created_at DESC LIMIT 10;
     `;
 
-    return NextResponse.json({
-      success: true,
-      profile: members,
-      ledger,
-      remittances,
-      corridors: GLOBAL_CORRIDORS
-    });
+  return NextResponse.json({
+  success: true,
+  profile: members[0],
+  ledger,
+  remittances,
+  corridors: GLOBAL_CORRIDORS
+});
+
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

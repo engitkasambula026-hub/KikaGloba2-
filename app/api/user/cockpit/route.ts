@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+export const dynamic = "force-dynamic";
 
 // Global Continental Exchange Matrix anchored on Sweden (SEK)
 const GLOBAL_CORRIDORS: Record<string, { region: string; currency: string; rateFromSEK: number }> = {
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     const sql = neon(process.env.DATABASE_URL || "");
     const members = await sql`
       SELECT full_name, email, savings_balance_sek, voip_balance_sek, credit_underwriting_score, account_status
-      FROM sacco_members WHERE email = ${email} LIMIT 1;
+      FROM sacco_members WHERE LOWER(TRIM(email)) = ${email} LIMIT 1;
     `;
 
     if (members.length === 0) {
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
 
     const ledger = await sql`
       SELECT tx_type, amount_sek, balance_snapshot_sek, tx_reference, created_at
-      FROM sacco_ledger WHERE member_email = ${email} ORDER BY created_at DESC LIMIT 10;
+      FROM sacco_ledger WHERE member_email = ${email} ORDER BY created_at DESC LIMIT 20;
     `;
 
     const remittances = await sql`

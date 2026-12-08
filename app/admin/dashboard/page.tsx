@@ -13,6 +13,43 @@ export default function AdminConsoleDashboard() {
   const [editRetailSec, setEditRetailSec] = useState("0.0300");
   const [decimalPrecision, setDecimalPrecision] = useState("4");
 
+    const [creditEmail, setCreditEmail] = useState("engitkasambula026@gmail.com");
+  const [creditTarget, setCreditTarget] = useState<"BOTH" | "WALLET" | "VOIP">("BOTH");
+  const [creditAmount, setCreditAmount] = useState("5.00");
+  const [creditReason, setCreditReason] = useState("Trial Node & VoIP Trunk Calibration");
+  const [creditStatusMsg, setCreditStatusMsg] = useState("");
+  const [creditLoading, setCreditLoading] = useState(false);
+
+  async function handleAdminCreditSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setCreditLoading(true);
+    setCreditStatusMsg("");
+    try {
+      const res = await fetch("/api/admin/credit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          memberEmail: creditEmail,
+          creditTarget,
+          amountUSD: creditAmount,
+          reason: creditReason
+        })
+      });
+      const data = await res.json();
+      setCreditLoading(false);
+      if (data.success) {
+        setCreditStatusMsg(
+          `✅ Ref ${data.txReference}: Credited ${data.email}. New Wallet: $${data.newWalletUSD.toFixed(2)} USD | New VoIP Tank: $${data.newVoipUSD.toFixed(2)} USD`
+        );
+      } else {
+        setCreditStatusMsg(`❌ ${data.error}`);
+      }
+    } catch (err: any) {
+      setCreditLoading(false);
+      setCreditStatusMsg(`❌ ${err.message || "Network error"}`);
+    }
+  }
+
    useEffect(() => {
     async function verifyAndFetchEcosystemMetrics() {
       try {
@@ -75,6 +112,62 @@ export default function AdminConsoleDashboard() {
         <span style={{ fontSize: "11px", color: "#a855f7", fontWeight: "bold", fontFamily: "monospace" }}>[ PARENT GOVERNANCE MATRIX ]</span>
         <h1 style={{ margin: "4px 0 0 0", fontSize: "26px", fontWeight: "bold" }}>🌍 KiKa Ecosystem Admin Control Command Center</h1>
       </div>
+<div style={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: "14px", padding: "20px", marginBottom: "20px" }}>
+  <h3 style={{ margin: "0 0 6px 0", color: "#38bdf8", fontSize: "16px" }}>
+    💳 Admin Treasury Credit & VoIP Voucher Adjustment Desk
+  </h3>
+  <p style={{ margin: "0 0 14px 0", color: "#94a3b8", fontSize: "12.5px" }}>
+    Credit member cash wallets, restore lost VoIP calling vouchers, and activate accounts with full ledger audit trails.
+  </p>
+  <form onSubmit={handleAdminCreditSubmit} style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+    <input
+      type="email"
+      required
+      placeholder="Member Email (e.g. engitkasambula026@gmail.com)"
+      value={creditEmail}
+      onChange={(e) => setCreditEmail(e.target.value)}
+      style={{ flex: 2, minWidth: "210px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    />
+    <select
+      value={creditTarget}
+      onChange={(e) => setCreditTarget(e.target.value as "BOTH" | "WALLET" | "VOIP")}
+      style={{ flex: 1, minWidth: "180px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    >
+      <option value="BOTH">Wallet + VoIP Voucher (Both)</option>
+      <option value="VOIP">VoIP Calling Credit Only</option>
+      <option value="WALLET">SACCO / Cash Wallet Only</option>
+    </select>
+    <input
+      type="number"
+      step="0.01"
+      min="0.50"
+      required
+      value={creditAmount}
+      onChange={(e) => setCreditAmount(e.target.value)}
+      placeholder="USD Amount"
+      style={{ width: "110px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    />
+    <input
+      type="text"
+      placeholder="Audit Reason"
+      value={creditReason}
+      onChange={(e) => setCreditReason(e.target.value)}
+      style={{ flex: 1, minWidth: "170px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    />
+    <button
+      type="submit"
+      disabled={creditLoading}
+      style={{ padding: "10px 18px", borderRadius: "8px", background: "#10b981", color: "#020617", fontWeight: 800, fontSize: "13px", border: "none", cursor: "pointer" }}
+    >
+      {creditLoading ? "Crediting..." : "⚡ Credit Member Account"}
+    </button>
+  </form>
+  {creditStatusMsg && (
+    <div style={{ marginTop: "12px", padding: "10px 12px", borderRadius: "8px", background: "#064e3b", border: "1px solid #10b981", color: "#a7f3d0", fontSize: "12.5px", fontWeight: 600 }}>
+      {creditStatusMsg}
+    </div>
+  )}
+</div>
 
       <div style={{ display: "flex", gap: "16px", marginBottom: "24px" }}>
         <div style={{ flex: 1, padding: "20px", backgroundColor: "#1e293b", borderRadius: "8px", border: "1px solid #334155" }}>
@@ -172,7 +265,7 @@ export default function AdminConsoleDashboard() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table>      
           </div>
         </section>
 

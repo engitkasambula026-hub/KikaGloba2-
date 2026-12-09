@@ -41,10 +41,19 @@ export async function GET(request: Request) {
       FROM sacco_ledger WHERE LOWER(TRIM(member_email)) = ${email} ORDER BY created_at DESC LIMIT 20;
     `;
 
-    const remittances = await sql`
-      SELECT continental_region, destination_country, target_currency, recipient_name, amount_sek, converted_amount, tx_reference, created_at
-      FROM kika_remittances WHERE LOWER(TRIM(sender_email)) = ${email} ORDER BY created_at DESC LIMIT 10;
-    `;
+     let remittances: any[] = [];
+    try {
+      remittances = await sql`
+        SELECT *
+        FROM kika_remittances
+        WHERE LOWER(TRIM(sender_email)) = ${email}
+        ORDER BY created_at DESC
+        LIMIT 10;
+      `;
+    } catch {
+      remittances = [];
+    }
+
 
   return NextResponse.json({
   success: true,

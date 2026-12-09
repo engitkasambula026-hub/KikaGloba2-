@@ -444,10 +444,13 @@ const activeCallRef = useRef<Call | null>(null);
       });
       twilioDeviceRef.current = device;
 
-      setCallStatusText(`📞 Ringing ${dialPhoneNumber} via +1 (227) 246-1613...`);
+          setCallStatusText(`📞 Ringing ${dialPhoneNumber} via +1 (227) 246-1613...`);
       const call = await device.connect({ params: { To: dialPhoneNumber } });
       activeCallRef.current = call;
+      setCallActive(true);
+      setCallSeconds(0);
       setProcessing(false);
+
 
       // Start per-second billing ONLY when the remote phone answers
       call.on("accept", () => {
@@ -464,6 +467,12 @@ const activeCallRef = useRef<Call | null>(null);
         if (timerRef.current) clearInterval(timerRef.current);
         setCallActive(false);
         setCallStatusText(`Call Ended (${dialPhoneNumber})`);
+        activeCallRef.current = null;
+      });
+      call.on("cancel", () => {
+        if (timerRef.current) clearInterval(timerRef.current);
+        setCallActive(false);
+        setCallStatusText(`Call Cancelled While Ringing (${dialPhoneNumber}) — $0.00 Charged`);
         activeCallRef.current = null;
       });
 

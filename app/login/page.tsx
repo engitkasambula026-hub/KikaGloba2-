@@ -50,7 +50,10 @@ export default function KikaUnifiedAuthPage() {
 
         // 🛡️ Redirects your validated user straight into your core cockpit dashboard path
         setTimeout(() => {
-          router.push("/dashboard"); 
+                const params = new URLSearchParams(window.location.search);
+        const nextPath = params.get("redirect") || "/dashboard";
+        router.push(nextPath);
+ 
         }, 1000);
       } else {
         setMessage(`❌ Access Denied: ${data.error || "Invalid credentials."}`);

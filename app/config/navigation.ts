@@ -60,7 +60,7 @@ export const navigationTraffic: NavigationSection[] = [
       },
       { 
         name: "🎙️ Diaspora VoIP Dialer Node", 
-        path: "/services/voip", 
+        path: "/voip-dialer", 
         desc: "Active circular layout keypad to dial cross-border phone networks." 
       }
     ]

@@ -491,36 +491,63 @@ const activeCallRef = useRef<Call | null>(null);
   }
 
 
-  async function endWebRtcCall() {
-     if (activeCallRef.current) {
+   async function endWebRtcCall() {
+    if (activeCallRef.current) {
       activeCallRef.current.disconnect();
       activeCallRef.current = null;
     }
-
-    if (timerRef.current) clearInterval(timerRef.current);
-    const finalSeconds = Math.max(1, callSeconds);
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     setCallActive(false);
-    setCallStatusText("Settling Per-Second Call Detail Record...");
 
-    const res = await fetch("/api/voip/engine", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: userEmail,
-        dialedNumber: dialPhoneNumber,
-        durationSeconds: finalSeconds
-      })
-    });
-    const data = await res.json();
-    setCallStatusText("Call Completed & Settled");
-      const selectedCallTariff = GLOBAL_VOIP_RATES[callDestCountry] || { region: "Africa", prefix: "+256", rateMinSEK: 2.40 };
-  const ratePerSecSEK = livePrefixRates[selectedCallTariff.prefix] ?? (selectedCallTariff.rateMinSEK / 60);
+    // 1. Zero charge if discarded while ringing (callSeconds === 0)
+    if (callSeconds <= 0) {
+      setCallStatusText(`Call Cancelled While Ringing (${dialPhoneNumber}) — $0.00 Charged`);
+      return;
+    }
 
-    if (data.success) {
-      alert(`📞 Call Ended (${data.billedSeconds}s). Billed: ${data.totalChargeSEK.toFixed(4)} USD. Remaining VoIP Balance: ${data.remainingVoipSEK.toFixed(2)} USD`);
-      loadCockpitData(userEmail);
+    // 2. Apply Admin (- / +) Packet-Truncation & Grace Seconds Offset
+    const savedOffset = Number(localStorage.getItem("kika_voip_seconds_offset") || "0");
+    const billableSeconds = Math.max(0, callSeconds + savedOffset);
+
+    if (billableSeconds === 0) {
+      setCallSeconds(0);
+      setCallStatusText(`Call Ended Within Grace Buffer (${callSeconds}s raw, ${savedOffset}s offset) — $0.00 Charged`);
+      return;
+    }
+
+    try {
+      setProcessing(true);
+      const res = await fetch("/api/voip/engine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: userEmail,
+          to: dialPhoneNumber,
+          seconds: billableSeconds
+        })
+      });
+      const data = await res.json();
+      setProcessing(false);
+      setCallSeconds(0);
+
+      if (data.success) {
+        setCallStatusText(
+          `Call Settled (${billableSeconds}s billed | Offset ${savedOffset >= 0 ? `+${savedOffset}` : savedOffset}s)`
+        );
+        await loadCockpitData(userEmail);
+      } else {
+        setCallStatusText(`Billing Notice: ${data.error || "Check ledger"}`);
+      }
+    } catch {
+      setProcessing(false);
+      setCallSeconds(0);
+      setCallStatusText("Call Ended");
     }
   }
+
   if (loading) {
     return <div style={{ padding: "40px", backgroundColor: "#0f172a", color: "#ffffff", minHeight: "100vh", fontFamily: "sans-serif" }}>⚡ Initializing Personalized KiKa Member Cockpit...</div>;
   }

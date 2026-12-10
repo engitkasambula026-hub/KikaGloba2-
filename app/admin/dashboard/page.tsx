@@ -19,6 +19,28 @@ export default function AdminConsoleDashboard() {
   const [creditReason, setCreditReason] = useState("Trial Node & VoIP Trunk Calibration");
   const [creditStatusMsg, setCreditStatusMsg] = useState("");
   const [creditLoading, setCreditLoading] = useState(false);
+const [secondsOffset, setSecondsOffset] = useState<number>(0);
+const [offsetSavedBanner, setOffsetSavedBanner] = useState("");
+
+useEffect(() => {
+  const stored = Number(localStorage.getItem("kika_voip_seconds_offset") || "0");
+  if (!Number.isNaN(stored)) setSecondsOffset(stored);
+}, []);
+
+function updateSecondsOffset(delta: number) {
+  const next = Math.max(-15, Math.min(15, secondsOffset + delta));
+  setSecondsOffset(next);
+  localStorage.setItem("kika_voip_seconds_offset", String(next));
+  setOffsetSavedBanner(
+    `✅ Switch Grace Offset set to ${next >= 0 ? `+${next}` : next} seconds (${
+      next < 0
+        ? `deducts ${Math.abs(next)}s packet-truncation buffer per answered call`
+        : next > 0
+        ? `adds +${next}s carrier bridge margin per answered call`
+        : "exact 1:1 raw second pulse"
+    }).`
+  );
+}
 
   async function handleAdminCreditSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -165,6 +187,51 @@ export default function AdminConsoleDashboard() {
   {creditStatusMsg && (
     <div style={{ marginTop: "12px", padding: "10px 12px", borderRadius: "8px", background: "#064e3b", border: "1px solid #10b981", color: "#a7f3d0", fontSize: "12.5px", fontWeight: 600 }}>
       {creditStatusMsg}
+    </div>
+  )}
+</div>
+
+<div style={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: "14px", padding: "18px 20px", marginBottom: "20px" }}>
+  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+    <div>
+      <h3 style={{ margin: "0 0 4px 0", color: "#f59e0b", fontSize: "15px" }}>
+        ⏱️ Switch Call-Seconds Grace & Carrier Packet-Truncation Offset (`-` / `+`)
+      </h3>
+      <p style={{ margin: 0, color: "#94a3b8", fontSize: "12.5px" }}>
+        Adjust billable seconds per answered call to absorb SIP/RTP packet truncation or carrier bridge latency (Unanswered ring tones always bill $0.00).
+      </p>
+    </div>
+
+    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+      <button
+        type="button"
+        onClick={() => updateSecondsOffset(-1)}
+        style={{ width: "38px", height: "38px", borderRadius: "8px", background: "#1e293b", color: "#f8fafc", fontWeight: 800, fontSize: "18px", border: "1px solid #334155", cursor: "pointer" }}
+      >
+        −
+      </button>
+      <div style={{ minWidth: "90px", textAlign: "center", padding: "8px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #f59e0b", color: "#fbbf24", fontWeight: 800, fontSize: "15px" }}>
+        {secondsOffset >= 0 ? `+${secondsOffset}s` : `${secondsOffset}s`}
+      </div>
+      <button
+        type="button"
+        onClick={() => updateSecondsOffset(1)}
+        style={{ width: "38px", height: "38px", borderRadius: "8px", background: "#1e293b", color: "#f8fafc", fontWeight: 800, fontSize: "18px", border: "1px solid #334155", cursor: "pointer" }}
+      >
+        +
+      </button>
+      <button
+        type="button"
+        onClick={() => updateSecondsOffset(-secondsOffset)}
+        style={{ padding: "8px 12px", borderRadius: "8px", background: "#334155", color: "#e2e8f0", fontSize: "12px", fontWeight: 700, border: "none", cursor: "pointer" }}
+      >
+        Reset 0s
+      </button>
+    </div>
+  </div>
+  {offsetSavedBanner && (
+    <div style={{ marginTop: "10px", fontSize: "12px", color: "#fde68a" }}>
+      {offsetSavedBanner}
     </div>
   )}
 </div>

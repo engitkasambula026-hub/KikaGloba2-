@@ -33,6 +33,121 @@ export default function MemberCockpitDashboard() {
   const [corridors, setCorridors] = useState<any>({});
   const [loading, setLoading] = useState(true);
   const [selectedService, setSelectedService] = useState<string>("WEBRTC_DIALER");
+const [beneficiaries, setBeneficiaries] = useState<any[]>([]);
+const [payoutHistory, setPayoutHistory] = useState<any[]>([]);
+const [selectedBenId, setSelectedBenId] = useState<number>(0);
+const [withdrawAmount, setWithdrawAmount] = useState("5.00");
+const [benName, setBenName] = useState("");
+const [benCorridor, setBenCorridor] = useState("UG_MOMO_BANK");
+const [benProvider, setBenProvider] = useState("MTN MoMo Uganda (UGX)");
+const [benAccount, setBenAccount] = useState("");
+const [payoutBanner, setPayoutBanner] = useState("");
+const [payoutBusy, setPayoutBusy] = useState(false);
+
+async function loadPayoutVault(email: string) {
+  try {
+    const res = await fetch(`/api/payouts/beneficiaries?email=${encodeURIComponent(email)}`);
+    const data = await res.json();
+    if (data.success) {
+      setBeneficiaries(data.beneficiaries || []);
+      setPayoutHistory(data.payouts || []);
+      if (data.beneficiaries?.length && !selectedBenId) {
+        setSelectedBenId(data.beneficiaries[0].id);
+      }
+    }
+  } catch {}
+}
+
+async function handleConnectStripeIban() {
+  try {
+    setPayoutBusy(true);
+    const res = await fetch("/api/stripe/connect/onboard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: userEmail, country: "SE" })
+    });
+    const data = await res.json();
+    setPayoutBusy(false);
+    if (data.success && data.url) {
+      window.location.href = data.url;
+    } else {
+      setPayoutBanner(`❌ ${data.error || "Unable to open Stripe Connect portal."}`);
+    }
+  } catch (err: any) {
+    setPayoutBusy(false);
+    setPayoutBanner(`❌ ${err.message}`);
+  }
+}
+
+async function handleAddBeneficiary(e: React.FormEvent) {
+  e.preventDefault();
+  setPayoutBusy(true);
+  const currencyMap: Record<string, string> = {
+    UG_MOMO_BANK: "UGX",
+    KE_MPESA_BANK: "KES",
+    NG_BANK: "NGN"
+  };
+  try {
+    const res = await fetch("/api/payouts/beneficiaries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        memberEmail: userEmail,
+        beneficiaryName: benName,
+        corridor: benCorridor,
+        currency: currencyMap[benCorridor] || "USD",
+        railType: benProvider.toLowerCase().includes("momo") || benProvider.toLowerCase().includes("pesa") ? "MOBILE_MONEY" : "LOCAL_BANK",
+        providerName: benProvider,
+        accountIdentifier: benAccount
+      })
+    });
+    const data = await res.json();
+    setPayoutBusy(false);
+    if (data.success) {
+      setBenName("");
+      setBenAccount("");
+      setPayoutBanner(`✅ Saved masked destination (${data.beneficiary.account_identifier}). Zero raw account numbers stored.`);
+      await loadPayoutVault(userEmail);
+    } else {
+      setPayoutBanner(`❌ ${data.error}`);
+    }
+  } catch (err: any) {
+    setPayoutBusy(false);
+    setPayoutBanner(`❌ ${err.message}`);
+  }
+}
+
+async function handleExecuteBankWithdrawal(e: React.FormEvent) {
+  e.preventDefault();
+  if (!selectedBenId) return alert("Select or link a payout destination first.");
+  setPayoutBusy(true);
+  setPayoutBanner("");
+  try {
+    const res = await fetch("/api/payouts/withdraw", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        memberEmail: userEmail,
+        beneficiaryId: selectedBenId,
+        amountUSD: withdrawAmount
+      })
+    });
+    const data = await res.json();
+    setPayoutBusy(false);
+    if (data.success) {
+      setPayoutBanner(
+        `✅ Payout Ref ${data.payoutRef} (${data.status}): Net $${data.netPayoutUSD.toFixed(2)} USD dispatched. Remaining Wallet: $${data.remainingBalanceUSD.toFixed(2)} USD`
+      );
+      await loadCockpitData(userEmail);
+      await loadPayoutVault(userEmail);
+    } else {
+      setPayoutBanner(`❌ ${data.error}`);
+    }
+  } catch (err: any) {
+    setPayoutBusy(false);
+    setPayoutBanner(`❌ ${err.message}`);
+  }
+}
 
   // SACCO & Remittance States
   const [saccoType, setSaccoType] = useState("DEPOSIT");
@@ -263,6 +378,152 @@ const activeCallRef = useRef<Call | null>(null);
         )}
       </select>
     </div>
+<div style={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: "16px", padding: "20px", marginTop: "20px" }}>
+  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+    <div>
+      <h3 style={{ margin: "0 0 4px 0", color: "#38bdf8", fontSize: "16px" }}>
+        🏦 Direct Wallet-to-Bank & Mobile Money Payouts (Zero-PII Tokenized Vault)
+      </h3>
+      <p style={{ margin: 0, color: "#94a3b8", fontSize: "12px" }}>
+        Sweden/EU IBAN details are stored strictly inside Stripe&apos;s encrypted vault. Local bank/MoMo identifiers are masked automatically.
+      </p>
+    </div>
+    <button
+      type="button"
+      disabled={payoutBusy}
+      onClick={handleConnectStripeIban}
+      style={{ padding: "10px 14px", borderRadius: "10px", background: "#635bff", color: "#ffffff", fontWeight: 800, fontSize: "12.5px", border: "none", cursor: "pointer" }}
+    >
+      🔒 Link Sweden / EU IBAN via Stripe Connect
+    </button>
+  </div>
+
+  {/* Add Uganda / Kenya / Nigeria Masked Destination */}
+  <form onSubmit={handleAddBeneficiary} style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px", padding: "12px", background: "#090d16", borderRadius: "12px", border: "1px solid #1e293b" }}>
+    <select
+      value={benCorridor}
+      onChange={(e) => {
+        const val = e.target.value;
+        setBenCorridor(val);
+        if (val === "UG_MOMO_BANK") setBenProvider("MTN MoMo Uganda (UGX)");
+        if (val === "KE_MPESA_BANK") setBenProvider("M-Pesa Kenya (KES)");
+        if (val === "NG_BANK") setBenProvider("NIP Bank Transfer Nigeria (NGN)");
+      }}
+      style={{ flex: 1, minWidth: "170px", padding: "9px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "12.5px" }}
+    >
+      <option value="UG_MOMO_BANK">🇺🇬 Uganda (UGX Bank / MoMo)</option>
+      <option value="KE_MPESA_BANK">🇰🇪 Kenya (KES Bank / M-Pesa)</option>
+      <option value="NG_BANK">🇳🇬 Nigeria (NGN Instant Bank)</option>
+    </select>
+    <input
+      type="text"
+      required
+      placeholder="Bank or MoMo Network"
+      value={benProvider}
+      onChange={(e) => setBenProvider(e.target.value)}
+      style={{ flex: 1, minWidth: "160px", padding: "9px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "12.5px" }}
+    />
+    <input
+      type="text"
+      required
+      placeholder="Recipient Name"
+      value={benName}
+      onChange={(e) => setBenName(e.target.value)}
+      style={{ flex: 1, minWidth: "150px", padding: "9px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "12.5px" }}
+    />
+    <input
+      type="text"
+      required
+      placeholder="Account / MoMo (Masked on Save)"
+      value={benAccount}
+      onChange={(e) => setBenAccount(e.target.value)}
+      style={{ flex: 1, minWidth: "170px", padding: "9px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "12.5px" }}
+    />
+    {Number(withdrawAmount) >= 1 && (() => {
+  const selectedBen = beneficiaries.find((b) => b.id === selectedBenId);
+  const isIban = selectedBen?.corridor === "SE_EU_IBAN";
+  const principal = Number(withdrawAmount);
+  const fee = isIban ? 0 : Number((principal * 0.015).toFixed(2));
+  const totalDebit = Number((principal + fee).toFixed(2));
+  return (
+    <div style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", background: "#090d16", border: "1px solid #334155", fontSize: "12.5px", color: "#e2e8f0", display: "flex", flexDirection: "column", gap: "6px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <span>Principal Sent to Recipient (100% Delivered):</span>
+        <strong style={{ color: "#34d399" }}>${principal.toFixed(2)} USD</strong>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <span>KiKa Service Charge ({isIban ? "0% SE/EU IBAN Sweep" : "1.5% Retained at Stripe"}):</span>
+        <strong style={{ color: "#fbbf24" }}>+ ${fee.toFixed(2)} USD</strong>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #1e293b", paddingTop: "6px", fontSize: "13.5px" }}>
+        <span>Total Payment Approved by Sender:</span>
+        <strong style={{ color: "#38bdf8" }}>${totalDebit.toFixed(2)} USD</strong>
+      </div>
+    </div>
+  );
+})()}
+
+    <button
+      type="submit"
+      disabled={payoutBusy}
+      style={{ padding: "9px 14px", borderRadius: "8px", background: "#1e293b", color: "#38bdf8", fontWeight: 700, fontSize: "12.5px", border: "1px solid #38bdf8", cursor: "pointer" }}
+    >
+      + Save Masked Account
+    </button>
+  </form>
+
+  {/* Execute Withdrawal / Send to Bank */}
+  <form onSubmit={handleExecuteBankWithdrawal} style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+    <select
+      value={selectedBenId}
+      onChange={(e) => setSelectedBenId(Number(e.target.value))}
+      style={{ flex: 2, minWidth: "220px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    >
+      <option value={0}>-- Select Verified Payout Destination --</option>
+      {beneficiaries.map((b) => (
+        <option key={b.id} value={b.id}>
+          {b.beneficiary_name} — {b.provider_name} ({b.account_identifier})
+        </option>
+      ))}
+    </select>
+    <input
+      type="number"
+      step="0.01"
+      min="1.00"
+      required
+      value={withdrawAmount}
+      onChange={(e) => setWithdrawAmount(e.target.value)}
+      placeholder="USD Amount"
+      style={{ width: "120px", padding: "10px 12px", borderRadius: "8px", background: "#090d16", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    />
+    <button
+      type="submit"
+      disabled={payoutBusy}
+      style={{ padding: "10px 18px", borderRadius: "8px", background: "#10b981", color: "#020617", fontWeight: 800, fontSize: "13px", border: "none", cursor: "pointer" }}
+    >
+      {payoutBusy ? "Processing..." : "💸 Send to Bank / MoMo"}
+    </button>
+  </form>
+
+  {payoutBanner && (
+    <div style={{ marginTop: "12px", padding: "10px 12px", borderRadius: "8px", background: "#064e3b", border: "1px solid #10b981", color: "#a7f3d0", fontSize: "12.5px", fontWeight: 600 }}>
+      {payoutBanner}
+    </div>
+  )}
+
+  {payoutHistory.length > 0 && (
+    <div style={{ marginTop: "14px", fontSize: "12px", color: "#cbd5e1" }}>
+      <div style={{ fontWeight: 700, marginBottom: "6px", color: "#94a3b8" }}>Recent Bank & MoMo Settlements:</div>
+      {payoutHistory.map((p) => (
+        <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #1e293b" }}>
+          <span>{p.payout_ref} • {p.provider_name} ({p.account_identifier})</span>
+          <span style={{ color: "#34d399", fontWeight: 700 }}>${Number(p.net_payout_usd).toFixed(2)} USD ({p.status})</span>
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+
 
     <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
       <input

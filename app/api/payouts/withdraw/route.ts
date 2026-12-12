@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import     { neon } from "@neondatabase/serverless";
+import { executeWisePayout } from "@/lib/wise";
 
 export const dynamic = "force-dynamic";
 
@@ -88,11 +89,39 @@ export async function POST(request: Request) {
         // Automatic Rollback: Refund member wallet if Stripe Connect rejects transfer
         await sql`
           UPDATE sacco_members
-          SET savings_balance_sek = savings_balance_sek + ${amountUSD}
+          SET savings_balance_sek = savings_balance_sek + ${totalSenderDebitUSD}
           WHERE LOWER(TRIM(email)) = ${cleanEmail};
         `;
         return NextResponse.json(
           { success: false, error: `Stripe Connect Transfer Failed (Wallet Refunded): ${stripeErr.message}` },
+          { status: 400 }
+        );
+      }
+    }
+    let wiseTransferId: number | null = null;
+
+    if (ben.wise_recipient_id && process.env.WISE_API_TOKEN) {
+      try {
+        const wiseResult = await executeWisePayout({
+          wiseRecipientId: Number(ben.wise_recipient_id),
+          targetCurrency: ben.currency,
+          sourceAmountUSD: netPayoutUSD,
+          payoutRef
+        });
+        wiseTransferId = wiseResult.wiseTransferId;
+        payoutStatus = "SETTLED_WISE";
+      } catch (wiseErr: any) {
+        // Automatic Rollback: Refund full principal + service fee back to member wallet
+        await sql`
+          UPDATE sacco_members
+          SET savings_balance_sek = savings_balance_sek + ${totalSenderDebitUSD}
+          WHERE LOWER(TRIM(email)) = ${cleanEmail};
+        `;
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Wise Transfer Failed (Wallet Refunded): ${wiseErr.message}`
+          },
           { status: 400 }
         );
       }
@@ -106,7 +135,7 @@ export async function POST(request: Request) {
       )
       VALUES (
         ${payoutRef}, ${cleanEmail}, ${ben.id}, ${ben.corridor}, ${ben.currency}, ${ben.provider_name},
-        ${ben.account_identifier}, ${amountUSD}, ${feeUSD}, ${netPayoutUSD}, ${ben.rail_type},
+        ${ben.account_identifier},${totalSenderDebitUSD} ${amountUSD}, ${feeUSD}, ${netPayoutUSD}, ${ben.rail_type},
         ${stripeTransferId}, ${payoutStatus}
       );
     `;

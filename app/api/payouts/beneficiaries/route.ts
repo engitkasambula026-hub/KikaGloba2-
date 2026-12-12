@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { createWiseRecipient } from "@/lib/wise";
 
 export const dynamic = "force-dynamic";
 
@@ -50,11 +51,25 @@ export async function POST(request: Request) {
     if (!cleanEmail || !beneficiaryName || !corridor || !providerName || !accountIdentifier) {
       return NextResponse.json({ success: false, error: "All beneficiary fields are required." }, { status: 400 });
     }
+    const rawId = accountIdentifier.trim();
+    const maskedIdentifier =
+      rawId.length > 4 ? `•••• ${rawId.slice(-4)}` : `•••• ${rawId}`;
+
+    // Tokenize inside Wise's encrypted vault so raw account/MoMo numbers never persist in KiKa's database
+    const wiseRecipientId = await createWiseRecipient({
+      beneficiaryName,
+      corridor,
+      currency: currency || "USD",
+      railType: railType || "LOCAL_BANK",
+      providerName,
+      accountIdentifier: rawId
+    });
 
     const sql = neon(process.env.DATABASE_URL || "");
     const inserted = await sql`
       INSERT INTO member_beneficiaries (
-        member_email, beneficiary_name, corridor, currency, rail_type, provider_name, account_identifier, is_verified
+        member_email, beneficiary_name, corridor, currency, rail_type,
+        provider_name, account_identifier, wise_recipient_id, is_verified
       )
       VALUES (
         ${cleanEmail},
@@ -63,11 +78,14 @@ export async function POST(request: Request) {
         ${currency || "USD"},
         ${railType || "LOCAL_BANK"},
         ${providerName.trim()},
-        ${accountIdentifier.trim()},
+        ${maskedIdentifier},
+        ${wiseRecipientId},
         TRUE
       )
       RETURNING *;
     `;
+
+
 
     return NextResponse.json({ success: true, beneficiary: inserted[0] });
   } catch (err: any) {

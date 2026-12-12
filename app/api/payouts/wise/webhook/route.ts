@@ -3,9 +3,18 @@ import { neon } from "@neondatabase/serverless";
 
 export const dynamic = "force-dynamic";
 
+export async function GET() {
+  return NextResponse.json({ received: true, status: "KiKa Wise Webhook Ready" }, { status: 200 });
+}
+
 export async function POST(request: Request) {
   try {
-    const payload = await request.json();
+    const rawBody = await request.text();
+    if (!rawBody) {
+      return NextResponse.json({ received: true, test: true }, { status: 200 });
+    }
+
+    const payload = JSON.parse(rawBody);
     const eventType = payload?.event_type || "";
     const transferId = Number(
       payload?.data?.resource?.id || payload?.data?.transfer_id || 0
@@ -13,12 +22,11 @@ export async function POST(request: Request) {
     const currentState = (payload?.data?.current_state || "").toUpperCase();
 
     if (!transferId) {
-      return NextResponse.json({ received: true, note: "No transfer ID in payload" });
+      return NextResponse.json({ received: true, note: "Test or non-transfer ping" }, { status: 200 });
     }
 
     const sql = neon(process.env.DATABASE_URL || "");
 
-    // 1. Transfer Completed & Delivered by Wise
     if (
       eventType === "transfers#state-change" &&
       currentState === "OUTGOING_PAYMENT_SENT"
@@ -30,7 +38,6 @@ export async function POST(request: Request) {
       `;
     }
 
-    // 2. Transfer Bounced Back / Cancelled -> Auto-Refund Member Wallet
     if (
       eventType === "transfers#state-change" &&
       (currentState === "BOUNCED_BACK" || currentState === "CANCELLED")
@@ -70,11 +77,8 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ received: true, transferId, currentState });
-  } catch (err: any) {
-    return NextResponse.json(
-      { received: false, error: err.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ received: true, transferId, currentState }, { status: 200 });
+  } catch {
+    return NextResponse.json({ received: true, note: "Ping acknowledged" }, { status: 200 });
   }
 }

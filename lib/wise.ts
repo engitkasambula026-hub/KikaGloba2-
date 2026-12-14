@@ -1,4 +1,4 @@
-const WISE_API = (process.env.WISE_API_BASE_URL || "https://wise.com").replace(/\/$/, "");
+const WISE_API = (process.env.WISE_API_BASE_URL || "https://api.wise.com").trim().replace(/\/$/, "");
 
 async function wiseRequest(path: string, options: RequestInit = {}) {
   const token = (process.env.WISE_API_TOKEN || "").trim();

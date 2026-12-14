@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { neon } from "@neondatabase/serverless";
-import { executeWisePayout } from "@/app/lib/wise";
+import { executeWisePayout } from "@/lib/wise";
 
 export const dynamic = "force-dynamic";
 

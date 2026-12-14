@@ -58,6 +58,12 @@ export const navigationTraffic: NavigationSection[] = [
         path: "/services/savings", 
         desc: "Initialize institutional corporate SACCO registrations." 
       },
+      {
+  name: "💸 Send Money & Bank Payouts",
+  path: "/send-money",
+  desc: "Convert wallet balance to UGX, KES, NGN, SEK, or EUR bank and mobile money payouts."
+},
+
       { 
         name: "🎙️ Diaspora VoIP Dialer Node", 
         path: "/voip-dialer", 

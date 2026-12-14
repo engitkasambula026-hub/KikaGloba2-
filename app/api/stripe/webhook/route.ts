@@ -1,0 +1,75 @@
+import { NextResponse } from "next/server";
+import Stripe from "stripe";
+import { neon } from "@neondatabase/serverless";
+import { executeWisePayout } from "@/app/lib/wise";
+
+export const dynamic = "force-dynamic";
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
+  apiVersion: "2024-06-20" as any
+});
+
+export async function POST(request: Request) {
+  try {
+    const rawBody = await request.text();
+    const sig = request.headers.get("stripe-signature") || "";
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "";
+
+    const event = webhookSecret
+      ? stripe.webhooks.constructEvent(rawBody, sig, webhookSecret)
+      : (JSON.parse(rawBody) as Stripe.Event);
+
+    if (event.type === "checkout.session.completed") {
+      const session = event.data.object as Stripe.Checkout.Session;
+      const meta = session.metadata || {};
+
+      if (
+        meta.service_type === "DIRECT_SEND_MONEY" &&
+        session.payment_status === "paid"
+      ) {
+        const sql = neon(process.env.DATABASE_URL || "");
+        const existing = await sql`
+          SELECT id FROM payout_requests WHERE payout_ref = ${meta.payout_ref} LIMIT 1;
+        `;
+        if (existing.length) {
+          return NextResponse.json({ received: true, duplicate: true });
+        }
+
+        const wiseRes = await executeWisePayout({
+          wiseRecipientId: Number(meta.wise_recipient_id),
+          targetCurrency: meta.currency,
+          sourceAmountUSD: Number(meta.principal_usd),
+          payoutRef: meta.payout_ref
+        });
+
+        await sql`
+          INSERT INTO payout_requests (
+            payout_ref, member_email, beneficiary_id, corridor, currency,
+            provider_name, account_identifier, amount_usd, fee_usd,
+            net_payout_usd, rail_type, stripe_transfer_id, wise_transfer_id, status
+          )
+          VALUES (
+            ${meta.payout_ref},
+            ${meta.sender_email},
+            ${Number(meta.beneficiary_id)},
+            ${meta.corridor},
+            ${meta.currency},
+            'Wise Direct Checkout',
+            ${`Session ${session.id.slice(-6)}`},
+            ${Number(meta.total_usd)},
+            ${Number(meta.kika_fee_usd)},
+            ${Number(meta.principal_usd)},
+            'STRIPE_CHECKOUT_WISE',
+            ${session.id},
+            ${wiseRes.wiseTransferId},
+            'SETTLED_WISE'
+          );
+        `;
+      }
+    }
+
+    return NextResponse.json({ received: true });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 400 });
+  }
+}

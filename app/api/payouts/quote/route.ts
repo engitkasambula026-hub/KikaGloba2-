@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const WISE_API = "https://wise.com";
+const WISE_API = "https://api.wise.com";
 
 const FALLBACK_RATES: Record<string, number> = {
   UGX: 3700,

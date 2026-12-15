@@ -58,14 +58,41 @@ export async function createWiseRecipient(params: {
       legalType: "PRIVATE",
       iban: cleanAccount.toUpperCase()
     };
-  } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
-    const isAirtel = params.providerName.toLowerCase().includes("airtel");
-    payload.type = "uganda_mobile";
-    payload.details = {
-      legalType: "PRIVATE",
-      phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+256${cleanAccount.replace(/^0+/, "")}`,
-      provider: isAirtel ? "AIRTEL" : "MTN"
-    };
+     } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
+      const isAirtel = params.providerName.toLowerCase().includes("airtel");
+      const targetOp = isAirtel ? "AIRTEL" : "MTN";
+      const normalizedPhone = cleanAccount.startsWith("+")
+        ? cleanAccount
+        : `+256${cleanAccount.replace(/^0+/, "")}`;
+
+      const reqs = await wiseRequest(
+        `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`
+      );
+      const mobileSpec =
+        reqs?.find((r: any) => String(r.type || "").includes("mobile")) || {
+          type: "uganda_mobile",
+          fields: []
+        };
+
+      const details: Record<string, any> = {
+        legalType: "PRIVATE",
+        phoneNumber: normalizedPhone
+      };
+      for (const field of mobileSpec.fields || []) {
+        for (const group of field.group || []) {
+          if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
+            const matchedOpt =
+              group.valuesAllowed.find((v: any) =>
+                String(v.name || v.key || "").toUpperCase().includes(targetOp)
+              ) || group.valuesAllowed[0];
+            details[group.key] = matchedOpt.key;
+          }
+        }
+      }
+
+      payload.type = mobileSpec.type;
+      payload.details = details;
+
   } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
     payload.type = "kenya_mobile";
     payload.details = {

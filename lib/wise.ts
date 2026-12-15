@@ -58,7 +58,7 @@ export async function createWiseRecipient(params: {
       legalType: "PRIVATE",
       iban: cleanAccount.toUpperCase()
     };
-       } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
+        } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
       const isAirtel = params.providerName.toLowerCase().includes("airtel");
       const targetOp = isAirtel ? "AIRTEL" : "MTN";
       const normalizedPhone = cleanAccount.startsWith("+")
@@ -69,30 +69,34 @@ export async function createWiseRecipient(params: {
         `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`
       );
       const list = Array.isArray(reqs) ? reqs : [];
-      const mobileSpec =
-        list.find((r: any) => String(r.type || "").toLowerCase() === "uganda_mobile") ||
+      const ugSpec =
         list.find((r: any) => String(r.type || "").toLowerCase().includes("mobile")) ||
-        null;
+        list.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
+        list[0];
 
-      if (!mobileSpec) {
-        throw new Error(
-          `Wise UGX mobile schema not returned. Available types: ${list.map((r: any) => r.type).join(", ")}`
-        );
+      if (!ugSpec) {
+        throw new Error("Wise returned no UGX recipient schema.");
       }
 
       const details: Record<string, any> = {
-        legalType: "PRIVATE",
-        phoneNumber: normalizedPhone
+        legalType: "PRIVATE"
       };
 
-      for (const field of mobileSpec.fields || []) {
-        for (const group of field.group || []) {
+      const walkGroups = (groups: any[]) => {
+        for (const group of groups || []) {
           const k = String(group.key || "");
           if (k === "legalType") {
             details.legalType = "PRIVATE";
-          } else if (k.toLowerCase().includes("phone")) {
-            details[k] = normalizedPhone;
-          } else if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
+          } else if (
+            k.toLowerCase().includes("phone") ||
+            k.toLowerCase().includes("mobile") ||
+            k.toLowerCase().includes("account")
+          ) {
+            if (!Array.isArray(group.valuesAllowed) || group.valuesAllowed.length === 0) {
+              details[k] = normalizedPhone;
+            }
+          }
+          if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
             const matched =
               group.valuesAllowed.find((v: any) =>
                 `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
@@ -100,13 +104,15 @@ export async function createWiseRecipient(params: {
             details[k] = matched.key;
           }
         }
+      };
+
+      for (const field of ugSpec.fields || []) {
+        walkGroups(field.group || []);
       }
 
-      payload.type = mobileSpec.type;
+      payload.type = ugSpec.type;
       payload.details = details;
-    }
-
-  else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
+    } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
     payload.type = "kenya_mobile";
     payload.details = {
       legalType: "PRIVATE",

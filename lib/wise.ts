@@ -64,13 +64,14 @@ export async function createWiseRecipient(params: {
     payload.details = {
       legalType: "PRIVATE",
       phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+256${cleanAccount.replace(/^0+/, "")}`,
-      mobileMoneyOperator: isAirtel ? "AIRTEL" : "MTN"
+      provider: isAirtel ? "AIRTEL" : "MTN"
     };
   } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
     payload.type = "kenya_mobile";
     payload.details = {
       legalType: "PRIVATE",
-      phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+254${cleanAccount.replace(/^0+/, "")}`
+      phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+254${cleanAccount.replace(/^0+/, "")}`,
+      provider: "MPESA"
     };
   } else {
     // Standard local bank transfer (UGX, KES, NGN) via Wise Recipient Requirements API

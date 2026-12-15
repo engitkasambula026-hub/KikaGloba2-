@@ -64,6 +64,68 @@ export default function KikaUnifiedAuthPage() {
       setLoading(false);
     }
   };
+const [showResetBox, setShowResetBox] = useState(false);
+const [resetEmail, setResetEmail] = useState("");
+const [resetCode, setResetCode] = useState("");
+const [newPassword, setNewPassword] = useState("");
+const [resetStep, setResetStep] = useState<"REQUEST" | "CONFIRM">("REQUEST");
+const [resetMsg, setResetMsg] = useState("");
+const [resetBusy, setResetBusy] = useState(false);
+
+async function handleRequestResetCode() {
+  if (!resetEmail.trim()) return setResetMsg("Enter your registered email address.");
+  setResetBusy(true);
+  setResetMsg("");
+  try {
+    const res = await fetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "REQUEST", email: resetEmail.trim() })
+    });
+    const data = await res.json();
+    setResetBusy(false);
+    if (data.success) {
+      setResetStep("CONFIRM");
+      setResetMsg(data.message);
+    } else {
+      setResetMsg(data.error || "Unable to send reset code.");
+    }
+  } catch (err: any) {
+    setResetBusy(false);
+    setResetMsg(err?.message || "Network error.");
+  }
+}
+
+async function handleConfirmResetPassword() {
+  setResetBusy(true);
+  setResetMsg("");
+  try {
+    const res = await fetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "CONFIRM",
+        email: resetEmail.trim(),
+        code: resetCode.trim(),
+        newPassword
+      })
+    });
+    const data = await res.json();
+    setResetBusy(false);
+    if (data.success) {
+      setResetMsg(data.message);
+      setResetStep("REQUEST");
+      setResetCode("");
+      setNewPassword("");
+      setShowResetBox(false);
+    } else {
+      setResetMsg(data.error || "Invalid code.");
+    }
+  } catch (err: any) {
+    setResetBusy(false);
+    setResetMsg(err?.message || "Network error.");
+  }
+}
 
 
   return (
@@ -95,6 +157,71 @@ export default function KikaUnifiedAuthPage() {
             {loading ? "⏳ Authorizing Identity..." : "🔐 Secure Sign In"}
           </button>
         </form>
+<div style={{ marginTop: "12px", textAlign: "right" }}>
+  <button
+    type="button"
+    onClick={() => {
+      setShowResetBox((prev) => !prev);
+      setResetMsg("");
+    }}
+    style={{ background: "transparent", border: "none", color: "#38bdf8", fontSize: "12.5px", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
+  >
+    {showResetBox ? "Close Password Reset" : "Forgot Password / Reset Password?"}
+  </button>
+</div>
+
+{showResetBox && (
+  <div style={{ marginTop: "12px", padding: "14px", borderRadius: "12px", background: "#090d16", border: "1px solid #334155", display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div style={{ fontSize: "12.5px", fontWeight: 800, color: "#f8fafc" }}>
+      🔐 Member Password Recovery
+    </div>
+    <input
+      type="email"
+      placeholder="Enter your registered email"
+      value={resetEmail}
+      onChange={(e) => setResetEmail(e.target.value)}
+      style={{ width: "100%", padding: "9px 11px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+    />
+    {resetStep === "REQUEST" ? (
+      <button
+        type="button"
+        disabled={resetBusy}
+        onClick={handleRequestResetCode}
+        style={{ padding: "9px 12px", borderRadius: "8px", background: "#38bdf8", color: "#020617", fontWeight: 800, fontSize: "12.5px", border: "none", cursor: "pointer" }}
+      >
+        {resetBusy ? "Sending Code..." : "Send 6-Digit Reset Code"}
+      </button>
+    ) : (
+      <>
+        <input
+          type="text"
+          placeholder="Enter 6-digit code"
+          value={resetCode}
+          onChange={(e) => setResetCode(e.target.value)}
+          style={{ width: "100%", padding: "9px 11px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+        />
+        <input
+          type="password"
+          placeholder="Enter new password (min 6 chars)"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          style={{ width: "100%", padding: "9px 11px", borderRadius: "8px", background: "#0f172a", border: "1px solid #334155", color: "#f8fafc", fontSize: "13px" }}
+        />
+        <button
+          type="button"
+          disabled={resetBusy}
+          onClick={handleConfirmResetPassword}
+          style={{ padding: "9px 12px", borderRadius: "8px", background: "#10b981", color: "#020617", fontWeight: 800, fontSize: "12.5px", border: "none", cursor: "pointer" }}
+        >
+          {resetBusy ? "Updating..." : "Confirm New Password"}
+        </button>
+      </>
+    )}
+    {resetMsg && (
+      <div style={{ fontSize: "12px", color: "#fbbf24" }}>{resetMsg}</div>
+    )}
+  </div>
+)}
 
         {message && (
           <div style={{ marginTop: "20px", padding: "12px", borderRadius: "6px", backgroundColor: "#020617", border: "1px solid #1e293b", fontSize: "12px", color: "#cbd5e1", textAlign: "center", fontFamily: "monospace" }}>

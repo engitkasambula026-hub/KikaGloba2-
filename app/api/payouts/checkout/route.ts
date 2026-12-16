@@ -95,9 +95,10 @@ export async function POST(request: Request) {
           price_data: {
             currency: "usd",
             product_data: {
-              name: `KiKa Transfer to ${recipientName} (${providerName} ${maskedIdentifier})`,
-              description: `Est. payout: ${recipientAmount.toLocaleString()} ${currency} @ 1 USD = ${fxRate} ${currency} | Ref: ${payoutRef}`
-            },
+            name: `Recipient Receives ${recipientAmount.toLocaleString()} ${currency} — ${recipientName} (${providerName} ${maskedIdentifier})`,
+            description: `Principal: $${principalUSD.toFixed(2)} USD @ 1 USD = ${fxRate} ${currency} | Ref: ${payoutRef}`
+          },
+
             unit_amount: Math.round(principalUSD * 100)
           },
           quantity: 1

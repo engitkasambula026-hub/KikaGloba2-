@@ -62,7 +62,8 @@ export async function createWiseRecipient(params: {
     const isAirtel = params.providerName.toLowerCase().includes("airtel");
     const targetOp = isAirtel ? "AIRTEL" : "MTN";
     const localDigits = cleanAccount.replace(/^\+?256/, "").replace(/^0+/, "");
-    const normalizedPhone = `+256${localDigits}`;
+    const digitsOnlyAccount = localDigits.replace(/\D/g, "");
+
 
     const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
     const initialReqs = await wiseRequest(reqPath);
@@ -102,7 +103,8 @@ export async function createWiseRecipient(params: {
     payload.details = {
       legalType: "PRIVATE",
       bankCode: selectedBankCode,
-      accountNumber: normalizedPhone,
+      accountNumber: digitsOnlyAccount,
+
       address: {
         country: "UG",
         city: "Kampala",

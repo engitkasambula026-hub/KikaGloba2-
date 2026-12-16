@@ -65,16 +65,15 @@ export async function createWiseRecipient(params: {
         ? cleanAccount
         : `+256${cleanAccount.replace(/^0+/, "")}`;
 
-      const reqs = await wiseRequest(
-        `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`
-      );
-      const list = Array.isArray(reqs) ? reqs : [];
-      const ugSpec =
-        list.find((r: any) => String(r.type || "").toLowerCase().includes("mobile")) ||
-        list.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
-        list[0];
+      const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
+      const initialReqs = await wiseRequest(reqPath);
+      const initialList = Array.isArray(initialReqs) ? initialReqs : [];
+      const initialSpec =
+        initialList.find((r: any) => String(r.type || "").toLowerCase().includes("mobile")) ||
+        initialList.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
+        initialList[0];
 
-      if (!ugSpec) {
+      if (!initialSpec) {
         throw new Error("Wise returned no UGX recipient schema.");
       }
 
@@ -82,38 +81,57 @@ export async function createWiseRecipient(params: {
         legalType: "PRIVATE"
       };
 
-      const walkGroups = (groups: any[]) => {
-        for (const group of groups || []) {
-          const k = String(group.key || "");
-          if (k === "legalType") {
-            details.legalType = "PRIVATE";
-          } else if (
-            k.toLowerCase().includes("phone") ||
-            k.toLowerCase().includes("mobile") ||
-            k.toLowerCase().includes("account")
-          ) {
-            if (!Array.isArray(group.valuesAllowed) || group.valuesAllowed.length === 0) {
+      const applySpec = (spec: any) => {
+        for (const field of spec?.fields || []) {
+          for (const group of field.group || []) {
+            const k = String(group.key || "");
+            if (!k) continue;
+
+            if (k === "legalType") {
+              details.legalType = "PRIVATE";
+            } else if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
+              const matched =
+                group.valuesAllowed.find((v: any) =>
+                  `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
+                ) ||
+                group.valuesAllowed.find((v: any) =>
+                  `${v.key} ${v.name}`.toUpperCase().includes("MOBILE")
+                ) ||
+                group.valuesAllowed[0];
+              details[k] = matched.key;
+            } else if (
+              k.toLowerCase().includes("phone") ||
+              k.toLowerCase().includes("mobile") ||
+              k.toLowerCase().includes("account")
+            ) {
               details[k] = normalizedPhone;
             }
-          }
-          if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
-            const matched =
-              group.valuesAllowed.find((v: any) =>
-                `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
-              ) || group.valuesAllowed[0];
-            details[k] = matched.key;
           }
         }
       };
 
-      for (const field of ugSpec.fields || []) {
-        walkGroups(field.group || []);
+      applySpec(initialSpec);
+
+      // Refresh dependent Wise fields (such as bankCode after legalType/provider is chosen)
+      const refreshedReqs = await wiseRequest(reqPath, {
+        method: "POST",
+        body: JSON.stringify({
+          type: initialSpec.type,
+          details
+        })
+      }).catch(() => null);
+
+      const refreshedList = Array.isArray(refreshedReqs) ? refreshedReqs : [];
+      const refreshedSpec =
+        refreshedList.find((r: any) => r.type === initialSpec.type) || refreshedList[0];
+      if (refreshedSpec) {
+        applySpec(refreshedSpec);
       }
 
-      payload.type = ugSpec.type;
+      payload.type = initialSpec.type;
       payload.details = details;
     } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
-    payload.type = "kenya_mobile";
+
     payload.details = {
       legalType: "PRIVATE",
       phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+254${cleanAccount.replace(/^0+/, "")}`,

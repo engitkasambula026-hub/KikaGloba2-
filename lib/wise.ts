@@ -68,37 +68,42 @@ export async function createWiseRecipient(params: {
       const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
       const initialReqs = await wiseRequest(reqPath);
       const initialList = Array.isArray(initialReqs) ? initialReqs : [];
-      const initialSpec =
-        initialList.find((r: any) => String(r.type || "").toLowerCase().includes("mobile")) ||
+      const ugSpec =
         initialList.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
         initialList[0];
 
-      if (!initialSpec) {
+      if (!ugSpec) {
         throw new Error("Wise returned no UGX recipient schema.");
       }
 
-      const details: Record<string, any> = {
-        legalType: "PRIVATE"
-      };
+      const details: Record<string, any> = { legalType: "PRIVATE" };
+      const debugChoices: string[] = [];
 
-      const applySpec = (spec: any) => {
+      const fillFromSpec = (spec: any) => {
         for (const field of spec?.fields || []) {
           for (const group of field.group || []) {
             const k = String(group.key || "");
             if (!k) continue;
 
+            const opts = Array.isArray(group.valuesAllowed) ? group.valuesAllowed : [];
             if (k === "legalType") {
               details.legalType = "PRIVATE";
-            } else if (Array.isArray(group.valuesAllowed) && group.valuesAllowed.length > 0) {
+            } else if (opts.length > 0) {
               const matched =
-                group.valuesAllowed.find((v: any) =>
+                opts.find((v: any) =>
                   `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
                 ) ||
-                group.valuesAllowed.find((v: any) =>
+                opts.find((v: any) =>
+                  `${v.key} ${v.name}`.toUpperCase().includes("MOMO")
+                ) ||
+                opts.find((v: any) =>
                   `${v.key} ${v.name}`.toUpperCase().includes("MOBILE")
                 ) ||
-                group.valuesAllowed[0];
+                opts[0];
               details[k] = matched.key;
+              debugChoices.push(
+                `${k}=${matched.key} (of ${opts.slice(0, 6).map((v: any) => `${v.key}:${v.name}`).join("|")})`
+              );
             } else if (
               k.toLowerCase().includes("phone") ||
               k.toLowerCase().includes("mobile") ||
@@ -110,26 +115,35 @@ export async function createWiseRecipient(params: {
         }
       };
 
-      applySpec(initialSpec);
+      fillFromSpec(ugSpec);
 
-      // Refresh dependent Wise fields (such as bankCode after legalType/provider is chosen)
-      const refreshedReqs = await wiseRequest(reqPath, {
+      const refreshed = await wiseRequest(reqPath, {
         method: "POST",
-        body: JSON.stringify({
-          type: initialSpec.type,
-          details
-        })
+        body: JSON.stringify({ type: ugSpec.type, details })
       }).catch(() => null);
 
-      const refreshedList = Array.isArray(refreshedReqs) ? refreshedReqs : [];
+      const refreshedList = Array.isArray(refreshed) ? refreshed : [];
       const refreshedSpec =
-        refreshedList.find((r: any) => r.type === initialSpec.type) || refreshedList[0];
+        refreshedList.find((r: any) => r.type === ugSpec.type) || refreshedList[0];
       if (refreshedSpec) {
-        applySpec(refreshedSpec);
+        fillFromSpec(refreshedSpec);
       }
 
-      payload.type = initialSpec.type;
+      payload.type = ugSpec.type;
       payload.details = details;
+
+      try {
+        const created = await wiseRequest("/v1/accounts", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        if (!created?.id) throw new Error("Wise did not return a recipient ID.");
+        return Number(created.id);
+      } catch (err: any) {
+        throw new Error(
+          `${err.message} | sent=${JSON.stringify(details)} | choices=${debugChoices.join("; ")}`
+        );
+      }
     } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
 
     payload.details = {

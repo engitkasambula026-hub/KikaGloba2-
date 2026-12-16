@@ -58,93 +58,66 @@ export async function createWiseRecipient(params: {
       legalType: "PRIVATE",
       iban: cleanAccount.toUpperCase()
     };
-        } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
-      const isAirtel = params.providerName.toLowerCase().includes("airtel");
-      const targetOp = isAirtel ? "AIRTEL" : "MTN";
-      const normalizedPhone = cleanAccount.startsWith("+")
-        ? cleanAccount
-        : `+256${cleanAccount.replace(/^0+/, "")}`;
+      } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
+    const isAirtel = params.providerName.toLowerCase().includes("airtel");
+    const targetOp = isAirtel ? "AIRTEL" : "MTN";
+    const localDigits = cleanAccount.replace(/^\+?256/, "").replace(/^0+/, "");
+    const normalizedPhone = `+256${localDigits}`;
 
-      const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
-      const initialReqs = await wiseRequest(reqPath);
-      const initialList = Array.isArray(initialReqs) ? initialReqs : [];
-      const ugSpec =
-        initialList.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
-        initialList[0];
+    const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
+    const initialReqs = await wiseRequest(reqPath);
+    const initialList = Array.isArray(initialReqs) ? initialReqs : [];
+    const ugSpec =
+      initialList.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
+      initialList[0];
 
-      if (!ugSpec) {
-        throw new Error("Wise returned no UGX recipient schema.");
-      }
+    if (!ugSpec) {
+      throw new Error("Wise returned no UGX recipient schema.");
+    }
 
-      const details: Record<string, any> = { legalType: "PRIVATE" };
-      const debugChoices: string[] = [];
-
-      const fillFromSpec = (spec: any) => {
-        for (const field of spec?.fields || []) {
-          for (const group of field.group || []) {
-            const k = String(group.key || "");
-            if (!k) continue;
-
-            const opts = Array.isArray(group.valuesAllowed) ? group.valuesAllowed : [];
-            if (k === "legalType") {
-              details.legalType = "PRIVATE";
-            } else if (opts.length > 0) {
-              const matched =
-                opts.find((v: any) =>
-                  `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
-                ) ||
-                opts.find((v: any) =>
-                  `${v.key} ${v.name}`.toUpperCase().includes("MOMO")
-                ) ||
-                opts.find((v: any) =>
-                  `${v.key} ${v.name}`.toUpperCase().includes("MOBILE")
-                ) ||
-                opts[0];
-              details[k] = matched.key;
-              debugChoices.push(
-                `${k}=${matched.key} (of ${opts.slice(0, 6).map((v: any) => `${v.key}:${v.name}`).join("|")})`
-              );
-            } else if (
-              k.toLowerCase().includes("phone") ||
-              k.toLowerCase().includes("mobile") ||
-              k.toLowerCase().includes("account")
-            ) {
-              details[k] = normalizedPhone;
-            }
-          }
+    let selectedBankCode = "";
+    for (const field of ugSpec?.fields || []) {
+      for (const group of field.group || []) {
+        if (group.key === "bankCode" && Array.isArray(group.valuesAllowed)) {
+          const realOpts = group.valuesAllowed.filter(
+            (v: any) => String(v.key || "").trim() !== ""
+          );
+          const matched =
+            realOpts.find((v: any) =>
+              `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
+            ) ||
+            realOpts.find((v: any) =>
+              `${v.key} ${v.name}`.toUpperCase().includes("MOMO")
+            ) ||
+            realOpts.find((v: any) =>
+              `${v.key} ${v.name}`.toUpperCase().includes("MOBILE")
+            ) ||
+            realOpts[0];
+          if (matched) selectedBankCode = String(matched.key);
         }
-      };
-
-      fillFromSpec(ugSpec);
-
-      const refreshed = await wiseRequest(reqPath, {
-        method: "POST",
-        body: JSON.stringify({ type: ugSpec.type, details })
-      }).catch(() => null);
-
-      const refreshedList = Array.isArray(refreshed) ? refreshed : [];
-      const refreshedSpec =
-        refreshedList.find((r: any) => r.type === ugSpec.type) || refreshedList[0];
-      if (refreshedSpec) {
-        fillFromSpec(refreshedSpec);
       }
+    }
 
-      payload.type = ugSpec.type;
-      payload.details = details;
-
-      try {
-        const created = await wiseRequest("/v1/accounts", {
-          method: "POST",
-          body: JSON.stringify(payload)
-        });
-        if (!created?.id) throw new Error("Wise did not return a recipient ID.");
-        return Number(created.id);
-      } catch (err: any) {
-        throw new Error(
-          `${err.message} | sent=${JSON.stringify(details)} | choices=${debugChoices.join("; ")}`
-        );
+    payload.type = "uganda_local";
+    payload.details = {
+      legalType: "PRIVATE",
+      bankCode: selectedBankCode,
+      accountNumber: normalizedPhone,
+      address: {
+        country: "UG",
+        city: "Kampala",
+        firstLine: "Kampala Road 1",
+        postCode: "00256"
       }
-    } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
+    };
+
+    const created = await wiseRequest("/v1/accounts", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    if (!created?.id) throw new Error("Wise did not return a recipient ID.");
+    return Number(created.id);
+  } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
 
     payload.details = {
       legalType: "PRIVATE",

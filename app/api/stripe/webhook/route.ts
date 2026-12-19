@@ -18,11 +18,77 @@ export async function POST(request: Request) {
     const event = webhookSecret
       ? stripe.webhooks.constructEvent(rawBody, sig, webhookSecret)
       : (JSON.parse(rawBody) as Stripe.Event);
-
+  
     if (event.type === "checkout.session.completed") {
       const session = event.data.object as Stripe.Checkout.Session;
       const meta = session.metadata || {};
+      if (meta.service_type === "SACCO_CAPITAL" && session.payment_status === "paid") {
+  const sql = neon(process.env.DATABASE_URL || "");
+  const dup = await sql`
+    SELECT id FROM sacco_ledger WHERE tx_reference = ${meta.payout_ref} LIMIT 1;
+  `;
+  if (!dup.length) {
+    const amountSEK = Number(meta.principal_sek);
+    const updated = await sql`
+      UPDATE sacco_members
+      SET savings_balance_sek = COALESCE(savings_balance_sek, 0) + ${amountSEK}
+      WHERE LOWER(TRIM(email)) = ${meta.member_email}
+      RETURNING savings_balance_sek;
+    `;
+    await sql`
+      INSERT INTO sacco_ledger (
+        member_email, tx_type, amount_sek, balance_snapshot_sek, tx_reference
+      )
+      VALUES (
+        ${meta.member_email},
+        'SACCO_CAPITAL_DEPOSIT',
+        ${amountSEK},
+        ${parseFloat(updated[0]?.savings_balance_sek || String(amountSEK))},
+        ${meta.payout_ref}
+      );
+    `;
+  }
+}
 
+if (meta.service_type === "COMMERCIAL_BANK" && session.payment_status === "paid") {
+  const sql = neon(process.env.DATABASE_URL || "");
+  const dup = await sql`
+    SELECT id FROM payout_requests WHERE payout_ref = ${meta.payout_ref} LIMIT 1;
+  `;
+  if (!dup.length) {
+    const wiseRes = await executeWisePayout({
+      wiseRecipientId: Number(meta.wise_recipient_id),
+      targetCurrency: meta.currency,
+      sourceAmountSEK: Number(meta.principal_sek),
+      payoutRef: meta.payout_ref
+    });
+    await sql`
+      INSERT INTO payout_requests (
+        payout_ref, member_email, beneficiary_id, corridor, currency,
+        provider_name, account_identifier, amount_usd, fee_usd,
+        net_payout_usd, rail_type, stripe_transfer_id, wise_transfer_id, status
+      )
+      VALUES (
+        ${meta.payout_ref},
+        ${meta.member_email},
+        ${Number(meta.beneficiary_id)},
+        ${meta.corridor},
+        ${meta.currency},
+        ${meta.bank_name || "Wise Commercial Bank"},
+        ${`Session ${session.id.slice(-6)}`},
+        ${Number(meta.total_sek)},
+        ${Number(meta.kika_fee_sek)},
+        ${Number(meta.principal_sek)},
+        'SACCO_WISE_BANK_SEK',
+        ${session.id},
+        ${wiseRes.wiseTransferId},
+        'SETTLED_WISE'
+      );
+    `;
+  }
+}
+
+                              
       if (
         meta.service_type === "DIRECT_SEND_MONEY" &&
         session.payment_status === "paid"
@@ -38,7 +104,8 @@ export async function POST(request: Request) {
         const wiseRes = await executeWisePayout({
           wiseRecipientId: Number(meta.wise_recipient_id),
           targetCurrency: meta.currency,
-          sourceAmountUSD: Number(meta.principal_usd),
+        sourceAmountSEK: Number(meta.principal_sek || meta.principal_usd),
+
           payoutRef: meta.payout_ref
         });
 

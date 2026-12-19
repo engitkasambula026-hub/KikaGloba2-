@@ -1,4 +1,6 @@
-const WISE_API = (process.env.WISE_API_BASE_URL || "https://api.wise.com").trim().replace(/\/$/, "");
+const WISE_API = (process.env.WISE_API_BASE_URL || "https://wise.com")
+  .trim()
+  .replace(/\/$/, "");
 
 async function wiseRequest(path: string, options: RequestInit = {}) {
   const token = (process.env.WISE_API_TOKEN || "").trim();
@@ -32,158 +34,134 @@ export async function getWiseBusinessProfileId(): Promise<number> {
   return Number(biz.id);
 }
 
-// Creates recipient inside Wise's encrypted vault and returns opaque wiseRecipientId (zero raw PII saved in KiKa DB)
 export async function createWiseRecipient(params: {
   beneficiaryName: string;
-  corridor: string; // 'SE_EU_IBAN' | 'UG_MOMO_BANK' | 'KE_MPESA_BANK' | 'NG_BANK'
-  currency: string; // 'SEK' | 'EUR' | 'UGX' | 'KES' | 'NGN'
-  railType: string; // 'STRIPE_CONNECT_IBAN' | 'MOBILE_MONEY' | 'LOCAL_BANK'
+  corridor: string;
+  currency: string;
+  railType: string;
   providerName: string;
   accountIdentifier: string;
 }): Promise<number> {
   const profileId = await getWiseBusinessProfileId();
-  const cleanAccount = params.accountIdentifier.replace(/\s+/g, "");
   const cleanName = params.beneficiaryName.trim();
-
-  let payload: any = {
-    profile: profileId,
-    accountHolderName: cleanName,
-    currency: params.currency,
-    ownedByCustomer: false
-  };
+  const cleanAccount = params.accountIdentifier.replace(/\s+/g, "");
+  const digitsOnly = cleanAccount.replace(/\D/g, "");
+  const targetCurrency = params.currency.toUpperCase();
 
   if (params.corridor === "SE_EU_IBAN") {
-    payload.type = "iban";
-    payload.details = {
-      legalType: "PRIVATE",
-      iban: cleanAccount.toUpperCase()
-    };
-      } else if (params.corridor === "UG_MOMO_BANK" && params.railType === "MOBILE_MONEY") {
-    const isAirtel = params.providerName.toLowerCase().includes("airtel");
-    const targetOp = isAirtel ? "AIRTEL" : "MTN";
-    const localDigits = cleanAccount.replace(/^\+?256/, "").replace(/^0+/, "");
-    const digitsOnlyAccount = localDigits.replace(/\D/g, "");
-
-
-    const reqPath = `/v1/account-requirements?source=USD&target=UGX&sourceAmount=10`;
-    const initialReqs = await wiseRequest(reqPath);
-    const initialList = Array.isArray(initialReqs) ? initialReqs : [];
-    const ugSpec =
-      initialList.find((r: any) => String(r.type || "").toLowerCase() === "uganda_local") ||
-      initialList[0];
-
-    if (!ugSpec) {
-      throw new Error("Wise returned no UGX recipient schema.");
-    }
-
-    let selectedBankCode = "";
-    for (const field of ugSpec?.fields || []) {
-      for (const group of field.group || []) {
-        if (group.key === "bankCode" && Array.isArray(group.valuesAllowed)) {
-          const realOpts = group.valuesAllowed.filter(
-            (v: any) => String(v.key || "").trim() !== ""
-          );
-          const matched =
-            realOpts.find((v: any) =>
-              `${v.key} ${v.name}`.toUpperCase().includes(targetOp)
-            ) ||
-            realOpts.find((v: any) =>
-              `${v.key} ${v.name}`.toUpperCase().includes("MOMO")
-            ) ||
-            realOpts.find((v: any) =>
-              `${v.key} ${v.name}`.toUpperCase().includes("MOBILE")
-            ) ||
-            realOpts[0];
-          if (matched) selectedBankCode = String(matched.key);
-        }
-      }
-    }
-
-    payload.type = "uganda_local";
-    payload.details = {
-      legalType: "PRIVATE",
-      bankCode: selectedBankCode,
-      accountNumber: digitsOnlyAccount,
-
-      address: {
-        country: "UG",
-        city: "Kampala",
-        firstLine: "Kampala Road 1",
-        postCode: "00256"
-      }
-    };
-
     const created = await wiseRequest("/v1/accounts", {
       method: "POST",
-      body: JSON.stringify(payload)
+      body: JSON.stringify({
+        profile: profileId,
+        accountHolderName: cleanName,
+        currency: targetCurrency,
+        ownedByCustomer: false,
+        type: "iban",
+        details: {
+          legalType: "PRIVATE",
+          iban: cleanAccount.toUpperCase()
+        }
+      })
     });
     if (!created?.id) throw new Error("Wise did not return a recipient ID.");
     return Number(created.id);
-  } else if (params.corridor === "KE_MPESA_BANK" && params.railType === "MOBILE_MONEY") {
+  }
 
-    payload.details = {
-      legalType: "PRIVATE",
-      phoneNumber: cleanAccount.startsWith("+") ? cleanAccount : `+254${cleanAccount.replace(/^0+/, "")}`,
-      provider: "MPESA"
-    };
-  } else {
-    // Standard local bank transfer (UGX, KES, NGN) via Wise Recipient Requirements API
-    const reqs = await wiseRequest(
-      `/v1/account-requirements?source=USD&target=${encodeURIComponent(params.currency)}&sourceAmount=10`
-    );
-    const bankSpec = reqs?.[0] || { type: "sort_code", fields: [] };
-    payload.type = bankSpec.type;
-    payload.details = {
-      legalType: "PRIVATE",
-      accountNumber: cleanAccount
+  const reqs = await wiseRequest(
+    `/v1/account-requirements?source=SEK&target=${encodeURIComponent(targetCurrency)}&sourceAmount=250`
+  );
+  const spec = Array.isArray(reqs) ? reqs[0] : null;
+  if (!spec?.type) {
+    throw new Error(`Wise returned no bank schema for ${targetCurrency}.`);
+  }
+
+  const details: Record<string, any> = {
+    legalType: "PRIVATE",
+    accountNumber: digitsOnly
+  };
+
+  const bankQuery = params.providerName.toLowerCase().replace(/bank|uganda|kenya|nigeria/g, "").trim();
+
+  for (const field of spec.fields || []) {
+    for (const group of field.group || []) {
+      const key = String(group.key || "");
+      const opts = Array.isArray(group.valuesAllowed)
+        ? group.valuesAllowed.filter((v: any) => String(v.key || "").trim() !== "")
+        : [];
+
+      if (key === "bankCode" && opts.length > 0) {
+        const match = opts.find((v: any) =>
+          `${v.key} ${v.name}`.toLowerCase().includes(bankQuery)
+        );
+        if (!match) {
+          throw new Error(
+            `${params.providerName} is not in Wise's ${targetCurrency} bank list. Available: ${opts
+              .slice(0, 8)
+              .map((v: any) => v.name)
+              .join(", ")}`
+          );
+        }
+        details.bankCode = String(match.key);
+      }
+    }
+  }
+
+  if (targetCurrency === "UGX") {
+    details.address = {
+      country: "UG",
+      city: "Kampala",
+      firstLine: "Kampala Road 1",
+      postCode: "00256"
     };
   }
 
   const created = await wiseRequest("/v1/accounts", {
     method: "POST",
-    body: JSON.stringify(payload)
+    body: JSON.stringify({
+      profile: profileId,
+      accountHolderName: cleanName,
+      currency: targetCurrency,
+      ownedByCustomer: false,
+      type: spec.type,
+      details
+    })
   });
 
   if (!created?.id) throw new Error("Wise did not return a recipient ID.");
   return Number(created.id);
 }
 
-// Executes Quote -> Transfer -> Fund from SNABBISH Wise Business Balance
 export async function executeWisePayout(params: {
   wiseRecipientId: number;
   targetCurrency: string;
-  sourceAmountUSD: number;
+  sourceAmountSEK: number;
   payoutRef: string;
 }) {
   const profileId = await getWiseBusinessProfileId();
 
-  // 1. Create Locked FX Quote from USD -> Target Currency (UGX, KES, NGN, SEK, EUR)
   const quote = await wiseRequest(`/v3/profiles/${profileId}/quotes`, {
     method: "POST",
     body: JSON.stringify({
-      sourceCurrency: "USD",
-      targetCurrency: params.targetCurrency,
-      sourceAmount: params.sourceAmountUSD,
+      sourceCurrency: "SEK",
+      targetCurrency: params.targetCurrency.toUpperCase(),
+      sourceAmount: params.sourceAmountSEK,
       targetAmount: null,
       payOut: "BANK_TRANSFER"
     })
   });
 
-  // 2. Create Transfer using Deterministic Idempotency UUID derived from payoutRef
-  const customerTransactionId = crypto.randomUUID();
   const transfer = await wiseRequest("/v1/transfers", {
     method: "POST",
     body: JSON.stringify({
       targetAccount: params.wiseRecipientId,
       quoteUuid: quote.id,
-      customerTransactionId,
+      customerTransactionId: crypto.randomUUID(),
       details: {
         reference: params.payoutRef.slice(0, 18)
       }
     })
   });
 
-  // 3. Fund Transfer Automatically From SNABBISH Wise Multi-Currency Balance
   const payment = await wiseRequest(
     `/v3/profiles/${profileId}/transfers/${transfer.id}/payments`,
     {
@@ -196,7 +174,6 @@ export async function executeWisePayout(params: {
     wiseTransferId: Number(transfer.id),
     quoteId: quote.id,
     fxRate: quote.rate,
-    targetAmount: quote.paymentOptions?.[0]?.targetAmount || null,
     paymentStatus: payment?.status || "COMPLETED"
   };
 }

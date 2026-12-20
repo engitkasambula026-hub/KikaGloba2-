@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { neon } from "@neondatabase/serverless";
 import { executeWisePayout } from "@/lib/wise";
+import { executeMobileWalletPayout } from "@/lib/momo";
 
 export const dynamic = "force-dynamic";
 
@@ -101,37 +102,71 @@ if (meta.service_type === "COMMERCIAL_BANK" && session.payment_status === "paid"
           return NextResponse.json({ received: true, duplicate: true });
         }
 
-        const wiseRes = await executeWisePayout({
-          wiseRecipientId: Number(meta.wise_recipient_id),
-          targetCurrency: meta.currency,
-        sourceAmountSEK: Number(meta.principal_sek || meta.principal_usd),
+          if (meta.rail_type === "MOBILE_MONEY") {
+            const momoRes = await executeMobileWalletPayout({
+              payoutRef: meta.payout_ref,
+              currency: meta.currency,
+              providerName: meta.provider_name || "Mobile Money",
+              recipientPhone: meta.recipient_phone || "",
+              amountLocal: Number(meta.recipient_amount || 0)
+            });
 
-          payoutRef: meta.payout_ref
-        });
+            await sql`
+              INSERT INTO payout_requests (
+                payout_ref, member_email, beneficiary_id, corridor, currency,
+                provider_name, account_identifier, amount_usd, fee_usd,
+                net_payout_usd, rail_type, stripe_transfer_id, wise_transfer_id, status
+              )
+              VALUES (
+                ${meta.payout_ref},
+                ${meta.sender_email},
+                ${Number(meta.beneficiary_id || 0)},
+                ${meta.corridor},
+                ${meta.currency},
+                ${meta.provider_name || "Mobile Money"},
+                ${`Session ${session.id.slice(-6)}`},
+                ${Number(meta.total_usd)},
+                ${Number(meta.kika_fee_usd)},
+                ${Number(meta.principal_usd)},
+                'MOBILE_MONEY',
+                ${momoRes.providerTxId || session.id},
+                ${null},
+                ${momoRes.status}
+              );
+            `;
+          } else {
+            const wiseRes = await executeWisePayout({
+              wiseRecipientId: Number(meta.wise_recipient_id),
+              targetCurrency: meta.currency,
+              sourceAmountSEK: Number(meta.principal_sek || meta.principal_usd),
+              payoutRef: meta.payout_ref
+            });
 
-        await sql`
-          INSERT INTO payout_requests (
-            payout_ref, member_email, beneficiary_id, corridor, currency,
-            provider_name, account_identifier, amount_usd, fee_usd,
-            net_payout_usd, rail_type, stripe_transfer_id, wise_transfer_id, status
-          )
-          VALUES (
-            ${meta.payout_ref},
-            ${meta.sender_email},
-            ${Number(meta.beneficiary_id)},
-            ${meta.corridor},
-            ${meta.currency},
-            'Wise Direct Checkout',
-            ${`Session ${session.id.slice(-6)}`},
-            ${Number(meta.total_usd)},
-            ${Number(meta.kika_fee_usd)},
-            ${Number(meta.principal_usd)},
-            'STRIPE_CHECKOUT_WISE',
-            ${session.id},
-            ${wiseRes.wiseTransferId},
-            'SETTLED_WISE'
-          );
-        `;
+            await sql`
+              INSERT INTO payout_requests (
+                payout_ref, member_email, beneficiary_id, corridor, currency,
+                provider_name, account_identifier, amount_usd, fee_usd,
+                net_payout_usd, rail_type, stripe_transfer_id, wise_transfer_id, status
+              )
+              VALUES (
+                ${meta.payout_ref},
+                ${meta.sender_email},
+                ${Number(meta.beneficiary_id)},
+                ${meta.corridor},
+                ${meta.currency},
+                'Wise Direct Checkout',
+                ${`Session ${session.id.slice(-6)}`},
+                ${Number(meta.total_usd)},
+                ${Number(meta.kika_fee_usd)},
+                ${Number(meta.principal_usd)},
+                'STRIPE_CHECKOUT_WISE',
+                ${session.id},
+                ${wiseRes.wiseTransferId},
+                'SETTLED_WISE'
+              );
+            `;
+          }
+
       }
     }
 

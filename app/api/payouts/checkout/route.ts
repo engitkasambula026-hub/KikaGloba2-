@@ -55,14 +55,18 @@ export async function POST(request: Request) {
       rawAccount.length > 4 ? `•••• ${rawAccount.slice(-4)}` : `•••• ${rawAccount}`;
     const payoutRef = `PAY-${Date.now().toString(36).toUpperCase()}`;
 
-    const wiseRecipientId = await createWiseRecipient({
-      beneficiaryName: recipientName,
-      corridor,
-      currency,
-      railType,
-      providerName,
-      accountIdentifier: rawAccount
-    });
+       const wiseRecipientId =
+        railType === "MOBILE_MONEY"
+          ? null
+          : await createWiseRecipient({
+              beneficiaryName: recipientName,
+              corridor,
+              currency,
+              railType,
+              providerName,
+              accountIdentifier: rawAccount
+            });
+
 
     const sql = neon(process.env.DATABASE_URL || "");
     const inserted = await sql`
@@ -125,7 +129,12 @@ export async function POST(request: Request) {
         sender_email: senderEmail,
         sender_address: senderAddress.slice(0, 120),
         beneficiary_id: String(beneficiaryId),
-        wise_recipient_id: String(wiseRecipientId),
+                wise_recipient_id: wiseRecipientId ? String(wiseRecipientId) : "",
+          rail_type: railType,
+          provider_name: providerName,
+          recipient_phone: railType === "MOBILE_MONEY" ? rawAccount : "",
+          recipient_amount: String(recipientAmount),
+
         corridor,
         currency,
         principal_usd: principalUSD.toFixed(2),

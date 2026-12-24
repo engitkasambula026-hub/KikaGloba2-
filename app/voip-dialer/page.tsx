@@ -29,7 +29,7 @@ interface VoipBalancePayload {
 }
 
 const ZONE_LIST = Object.values(VOIP_ZONES);
-const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
+const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "#"];
 
 export default function VoipDialerPage() {
   const [memberEmail, setMemberEmail] = useState("");

@@ -1,15 +1,15 @@
-"use client";
+﻿"use client";
 
-import React from "react";
-import { loadStripe } from "@stripe/stripe-js";
+import React, { useEffect, useState } from "react";
+import { loadStripe, Stripe } from "@stripe/stripe-js";
 import {
   EmbeddedCheckoutProvider,
   EmbeddedCheckout
 } from "@stripe/react-stripe-js";
 
-const stripePromise = loadStripe(
+const PUBLISHABLE_KEY = (
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
-);
+).trim();
 
 export function KikaEmbeddedStripe({
   clientSecret,
@@ -20,6 +20,35 @@ export function KikaEmbeddedStripe({
   onClose?: () => void;
   onComplete?: () => void;
 }) {
+  const [stripeInstance, setStripeInstance] = useState<Stripe | null>(null);
+  const [loadError, setLoadError] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    if (!PUBLISHABLE_KEY) {
+      setLoadError(
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is empty in this build."
+      );
+      return;
+    }
+    loadStripe(PUBLISHABLE_KEY)
+      .then((instance) => {
+        if (!active) return;
+        if (!instance) {
+          setLoadError("Stripe.js returned null. Check pk_live_ key value.");
+        } else {
+          setStripeInstance(instance);
+        }
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setLoadError(err?.message || "Failed to load Stripe.js.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div
       style={{
@@ -28,11 +57,12 @@ export function KikaEmbeddedStripe({
         boxSizing: "border-box",
         marginTop: "12px",
         marginBottom: "14px",
-        padding: "10px",
+        padding: "12px",
         borderRadius: "14px",
         background: "#ffffff",
         border: "1px solid #334155",
-        maxHeight: "75vh",
+        minHeight: "440px",
+        maxHeight: "80vh",
         overflowY: "auto",
         overflowX: "hidden"
       }}
@@ -43,18 +73,12 @@ export function KikaEmbeddedStripe({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            marginBottom: "8px",
-            paddingBottom: "6px",
+            marginBottom: "10px",
+            paddingBottom: "8px",
             borderBottom: "1px solid #e2e8f0"
           }}
         >
-          <span
-            style={{
-              fontSize: "11.5px",
-              fontWeight: 700,
-              color: "#334155"
-            }}
-          >
+          <span style={{ fontSize: "12px", fontWeight: 700, color: "#0f172a" }}>
             Secure Stripe Checkout
           </span>
           <button
@@ -75,17 +99,25 @@ export function KikaEmbeddedStripe({
           </button>
         </div>
       )}
-      <div style={{ width: "100%", minWidth: 0 }}>
-        <EmbeddedCheckoutProvider
-          stripe={stripePromise}
-          options={{
-            clientSecret,
-            onComplete
-          }}
-        >
-          <EmbeddedCheckout />
-        </EmbeddedCheckoutProvider>
-      </div>
+
+      {loadError ? (
+        <div style={{ padding: "12px", fontSize: "12px", color: "#b91c1c" }}>
+          {loadError}
+        </div>
+      ) : !stripeInstance ? (
+        <div style={{ padding: "12px", fontSize: "12px", color: "#475569" }}>
+          Loading Stripe payment form...
+        </div>
+      ) : (
+        <div style={{ width: "100%", minWidth: 0 }}>
+          <EmbeddedCheckoutProvider
+            stripe={stripeInstance}
+            options={{ clientSecret, onComplete }}
+          >
+            <EmbeddedCheckout />
+          </EmbeddedCheckoutProvider>
+        </div>
+      )}
     </div>
   );
 }

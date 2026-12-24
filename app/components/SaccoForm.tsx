@@ -7,6 +7,8 @@ export default function SaccoForm() {
   const [idNumber, setIdNumber] = useState("");
   const [sharesCapital, setSharesCapital] = useState("50000");
   const [statusText, setStatusText] = useState("Status: Ready to Enroll");
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+
 
   const handleSaccoEnrollment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,11 +29,17 @@ export default function SaccoForm() {
 
       const data = await response.json();
 
-      if (data.success) {
-        setStatusText(`Status: Co-op Account Active! ID: ${data.saccoId.substring(0, 10)}`);
+        if (data.success) {
+        if (data.clientSecret) {
+          setClientSecret(data.clientSecret);
+        }
+        if (data.saccoId) {
+          setStatusText(`Status: Co-op Account Active! ID: ${data.saccoId.substring(0, 10)}`);
+        }
       } else {
         setStatusText(`Status: Error - ${data.error}`);
       }
+
     } catch (err) {
       setStatusText("Status: Database connection timeout");
     }

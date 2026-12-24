@@ -7,7 +7,8 @@ import {
   voucherUsdToUnits,
   unitsToMinutes
 } from "@/lib/voip-matrix";
-import { KikaEmbeddedStripe } from "@/components/KikaEmbeddedStripe";
+import { KikaEmbeddedStripe } from "../components/KikaEmbeddedStripe";
+
 
 interface ZoneBalanceSummary {
   label: string;

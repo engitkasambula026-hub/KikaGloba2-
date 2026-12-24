@@ -11,6 +11,8 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/client": "^6.19.3",
+    "@stripe/react-stripe-js": "^8.0.1",
+    "@stripe/stripe-js": "^10.5.1",
     "@twilio/voice-sdk": "^2.19.1",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.5",

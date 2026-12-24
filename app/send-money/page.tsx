@@ -54,7 +54,9 @@ export default function KikaSendMoneyPage() {
   // Rows 1–3: Sender details
   const [senderFullName, setSenderFullName] = useState("");
   const [senderEmail, setSenderEmail] = useState("");
-  const [senderAddress, setSenderAddress] = useState("");
+    const [senderStreet, setSenderStreet] = useState("");
+  const [senderPostCodeCountry, setSenderPostCodeCountry] = useState("");
+  const senderAddress = `${senderStreet.trim()}, ${senderPostCodeCountry.trim()}`.replace(/^,\s*|,\s*$/g, "");
 
   // Row 4: Sending amount (+ transaction fee)
   const [amountUSD, setAmountUSD] = useState("10.00");
@@ -231,6 +233,7 @@ const convertedRecipientAmount =
       );
 
   return (
+
     <div style={{ minHeight: "100vh", background: "#020617", color: "#f8fafc", padding: "20px 14px", display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
       <div style={{ width: "100%", maxWidth: "500px", background: "#0b1528", border: "1px solid #1e293b", borderRadius: "20px", padding: "20px" }}>
         <div style={{ marginBottom: "14px" }}>
@@ -270,17 +273,27 @@ const convertedRecipientAmount =
           </div>
 
           {/* Row 3: Street, City, Country, Postal Address */}
-          <div>
-            <label style={labelStyle}>3. Street, City, Country, Postal Address</label>
-            <input
-              type="text"
-              required
-              placeholder="Street, City, Country, Postal Code"
-              value={senderAddress}
-              onChange={(e) => setSenderAddress(e.target.value)}
-              style={inputStyle}
-            />
-          </div>
+         <div>
+  <label style={labelStyle}>3. Post Address Street &amp; Post Code Country</label>
+  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+    <input
+      type="text"
+      required
+      placeholder="Post Address Street"
+      value={senderStreet}
+      onChange={(e) => setSenderStreet(e.target.value)}
+      style={inputStyle}
+    />
+    <input
+      type="text"
+      required
+      placeholder="Post Code Country"
+      value={senderPostCodeCountry}
+      onChange={(e) => setSenderPostCodeCountry(e.target.value)}
+      style={inputStyle}
+    />
+  </div>
+</div>
 
           {/* Row 4: Total Sending Country Amount Currency (+) Transaction Fee */}
           <div>
@@ -314,11 +327,7 @@ const convertedRecipientAmount =
                   <option key={c.id} value={c.id}>{c.label}</option>
                 ))}
               </select>
-              <div style={{ ...inputStyle, color: "#34d399", fontWeight: 800 }}>
-                {quote
-                  ? `${Number(quote.recipientAmount).toLocaleString()} ${quote.targetCurrency}`
-                  : `— ${activeOption.currency}`}
-              </div>
+                
             </div>
           </div>
 <div style={{ ...inputStyle, color: "#34d399", fontWeight: 800 }}>

@@ -51,6 +51,58 @@ export async function POST(request: Request) {
   }
 }
 
+if (meta.service_type === "VOIP_TOPUP" && session.payment_status === "paid") {
+  const sql = neon(process.env.DATABASE_URL || "");
+  const memberEmail = String(
+    meta.member_email || meta.sender_email || session.customer_email || ""
+  )
+    .toLowerCase()
+    .trim();
+  const voucherRef = String(meta.voucher_ref || session.id);
+  const zoneId = String(meta.zone_id || "ZONE_3").toUpperCase();
+  const creditUSD = Number(
+    meta.credit_usd || ((session.amount_total || 1000) / 100).toFixed(2)
+  );
+  const grantedUnits = Math.floor(
+    Number(meta.granted_units || Math.floor((creditUSD / 1.25 / 0.08) * 10_000))
+  );
+
+  if (!memberEmail || grantedUnits <= 0) {
+    return NextResponse.json(
+      { received: false, error: "Invalid VOIP_TOPUP payload." },
+      { status: 400 }
+    );
+  }
+
+  const dup = await sql`
+    SELECT id FROM sacco_ledger WHERE tx_reference = ${voucherRef} LIMIT 1;
+  `;
+  if (dup.length) {
+    return NextResponse.json({ received: true, duplicate: true });
+  }
+
+  const updated = await sql`
+    UPDATE sacco_members
+    SET voip_units_balance = COALESCE(voip_units_balance, 0) + ${grantedUnits}
+    WHERE LOWER(TRIM(email)) = ${memberEmail}
+    RETURNING voip_units_balance AS remaining_units;
+  `;
+
+  await sql`
+    INSERT INTO sacco_ledger (
+      member_email, tx_type, amount_sek, balance_snapshot_sek, tx_reference
+    )
+    VALUES (
+      ${memberEmail},
+      ${`VOIP_UNITS_TOPUP_${zoneId}`},
+      ${grantedUnits},
+      ${Number(updated[0]?.remaining_units || grantedUnits)},
+      ${voucherRef}
+    );
+  `;
+}
+
+
 if (meta.service_type === "COMMERCIAL_BANK" && session.payment_status === "paid") {
   const sql = neon(process.env.DATABASE_URL || "");
   const dup = await sql`

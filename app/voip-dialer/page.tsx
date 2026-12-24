@@ -314,17 +314,29 @@ export default function VoipDialerPage() {
           </div>
         </div>
 
-        {clientSecret && (
+            {clientSecret && (
           <KikaEmbeddedStripe
             clientSecret={clientSecret}
             onClose={() => {
               setClientSecret(null);
               refreshMinutes(memberEmail, selectedZone);
             }}
+            onComplete={() => {
+              setClientSecret(null);
+              setStatusMsg(
+                `Payment complete. Refreshing call minutes for ${activeZone.label}...`
+              );
+              setTimeout(() => refreshMinutes(memberEmail, selectedZone), 1500);
+            }}
           />
         )}
 
-                <div style={{ marginTop: "14px", display: "grid", gap: "10px" }}>
+        {!clientSecret && (
+          <div style={{ marginTop: "14px", display: "grid", gap: "10px" }}>
+            {/* Keep your existing dialNumber input, KEYPAD_KEYS grid, and Call / Delete row here */}
+          </div>
+        )}
+
           <input
             type="tel"
             aria-label="Destination Phone Number"

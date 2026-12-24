@@ -435,6 +435,6 @@ export default function VoipDialerPage() {
           </div>
         )}
       </div>
-    </div>
+
   );
 }
